@@ -180,9 +180,25 @@ local fnLayer = {
   u = "pageup",   i = "pagedown",
   g = "home",     h = "left", j = "down", k = "up", l = "right", [";"] = "end",
 }
+-- Caps + key actions that press a hotkey chord instead of a single key.
+-- They only fire with no other modifier held, so the chord posted here is
+-- not caught by this layer again.
+local function chord(mods, key)
+  return function()
+    return { hs.eventtap.event.newKeyEvent(mods, key, true),
+             hs.eventtap.event.newKeyEvent(mods, key, false) }
+  end
+end
+local fnActions = {
+  -- Annotate's global hotkeys (pinned in
+  -- nix-config/modules/home/macos/annotate.nix).
+  space = chord({ "ctrl", "alt", "cmd" }, "a"),   -- toggle the drawing overlay
+  z     = chord({ "ctrl", "alt", "cmd" }, "z"),   -- Always-On Mode
+}
 local fnKeyCode = hs.keycodes.map.f18
 local fnHeld = false
 local pressedInLayer = {}   -- keycode -> target, so key-up matches key-down
+local actionHeld = {}       -- keycode -> true, so repeats and key-up are swallowed
 
 local function flagList(flags)
   local out = {}
@@ -204,11 +220,21 @@ capsLayerTap = hs.eventtap.new(
         hs.hid.capslock.toggle()
         return true
       end
+      local action = fnActions[hs.keycodes.map[code]]
+      local f = e:getFlags()
+      if action and not (f.cmd or f.ctrl or f.alt or f.shift) then
+        if actionHeld[code] then return true end   -- key repeat
+        actionHeld[code] = true
+        return true, action()
+      end
       local target = fnLayer[hs.keycodes.map[code]]
       if target then
         pressedInLayer[code] = target
         return true, { hs.eventtap.event.newKeyEvent(flagList(e:getFlags()), target, true) }
       end
+    elseif not isDown and actionHeld[code] then
+      actionHeld[code] = nil
+      return true
     elseif not isDown and pressedInLayer[code] then
       local target = pressedInLayer[code]
       pressedInLayer[code] = nil
