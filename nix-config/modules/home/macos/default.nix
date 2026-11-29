@@ -14,5 +14,10 @@ let cfg = config.modules.macos; in {
     ./hidutil.nix
     ./xcode.nix
     ./hammerspoon.nix
+    ./annotate.nix
   ];
+
+  config = lib.mkIf cfg.enable {
+    modules.macos.annotate.enable = lib.mkDefault true;
+  };
 }

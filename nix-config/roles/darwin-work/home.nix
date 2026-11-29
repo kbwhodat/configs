@@ -71,6 +71,7 @@
 
   # --- Personal tools --------------------------------------------
   modules.apps.bookokrat.enable         = false;
+  modules.macos.annotate.enable         = false;  # unvetted third-party binary
   modules.editors.claude-acp.enable     = false;  # npm-fetched; Zscaler blocks npm at work
   modules.packages.personalTools.enable = false;  # nmap/newsboat/taskwarrior
 }

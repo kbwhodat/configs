@@ -11,4 +11,5 @@ in {
   jcodemunch = callPackage ./jcodemunch {};
   ocv = callPackage ./ocv {};
   lean-ctx = callPackage ./lean-ctx {};
+  annotate = callPackage ./annotate {};
 }
