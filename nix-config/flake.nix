@@ -121,6 +121,14 @@
           role = "darwin-personal";
         };
 
+        # Intel Mac: gets stable in place of unstable (lib/default.nix) and
+        # opts out of what has no Intel build (hosts/mac-intel/home.nix).
+        mac-intel = mkDarwin {
+          hostname = "mac-intel";
+          system = "x86_64-darwin";
+          role = "darwin-personal";
+        };
+
         macbook-neo = mkDarwin {
           hostname = "macbook-neo";
           system = "aarch64-darwin";

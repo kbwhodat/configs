@@ -1,13 +1,6 @@
-{ pkgs, ... }: 
-let
-  # helium = pkgs.callPackage ../../modules/helium.nix { };
-  inherit (pkgs.stdenv) isDarwin;
-in 
+{ pkgs, lib, ... }:
 {
-  home.packages = [
-    (if isDarwin then
-        pkgs.nur.repos.forkprince.helium-nightly
-      else
-        pkgs.nur.repos.forkprince.helium-nightly)
-  ];
+  # No Intel Mac build upstream.
+  home.packages = lib.optional (pkgs.stdenv.hostPlatform.system != "x86_64-darwin")
+    pkgs.nur.repos.forkprince.helium-nightly;
 }

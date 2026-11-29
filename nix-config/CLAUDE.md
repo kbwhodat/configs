@@ -52,7 +52,7 @@ A host is two layers, for both system and home config:
 1. `roles/<role>/{system,home}.nix` — always loaded.
 2. `hosts/<hostname>/{system,home}.nix` — loaded only if the file exists.
 
-Macs have no `hosts/` directory at all; the role is the whole definition. Don't put config in `hosts/<name>/` unless it is truly unique to that machine — put it in the role or a module.
+Apple Silicon Macs have no `hosts/` directory at all; the role is the whole definition. (`hosts/mac-intel/` exists only to switch off what has no Intel build.) Don't put config in `hosts/<name>/` unless it is truly unique to that machine — put it in the role or a module.
 
 | Host         | System            | Role            | Notes                                                    |
 | ------------ | ----------------- | --------------- | -------------------------------------------------------- |
@@ -64,6 +64,7 @@ Macs have no `hosts/` directory at all; the role is the whole definition. Don't 
 | mac-studio   | aarch64-darwin    | darwin-personal |                                                          |
 | mac-personal | aarch64-darwin    | darwin-personal |                                                          |
 | macbook-neo  | aarch64-darwin    | darwin-personal |                                                          |
+| mac-intel    | **x86_64-darwin** | darwin-personal | Intel: stable replaces unstable; opts out of opencode, MCP servers, Helium, majutsu |
 
 ## Per-program module pattern (CRITICAL)
 

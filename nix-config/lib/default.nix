@@ -38,9 +38,18 @@ let
     role,
     extraModules ? [],
   }:
+    let
+      # nixpkgs-unstable (26.11+) no longer supports Intel Macs.  On
+      # x86_64-darwin, modules that ask for `inputs.unstable` get the
+      # stable 26.05 input instead, which supports Intel until end of 2026.
+      hostInputs =
+        if system == "x86_64-darwin"
+        then inputs // { unstable = inputs.nixpkgs; }
+        else inputs;
+    in
     inputs.darwin.lib.darwinSystem {
       inherit system;
-      specialArgs = { inherit inputs hostname; };
+      specialArgs = { inputs = hostInputs; inherit hostname; };
       modules = layers role hostname "system.nix" ++ [
         inputs.home-manager.darwinModules.home-manager
         {
@@ -49,7 +58,7 @@ let
           home-manager = {
             useGlobalPkgs = true;
             useUserPackages = true;
-            extraSpecialArgs = { inherit inputs hostname; };
+            extraSpecialArgs = { inputs = hostInputs; inherit hostname; };
             users.katob.imports = layers role hostname "home.nix";
             backupFileExtension = "backup";
           };

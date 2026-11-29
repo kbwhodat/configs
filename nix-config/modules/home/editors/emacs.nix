@@ -18,7 +18,8 @@ let
     overlays = [
       inputs.nur.overlays.default
       # Alias emacs -> emacs31 so NUR's emacsPackages tracks 31 too.
-      (_final: prev: { emacs = prev.emacs31; })
+      # (Intel Macs get stable here, which has no emacs31: keep its emacs.)
+      (_final: prev: { emacs = prev.emacs31 or prev.emacs; })
     ];
   };
   emacsPkg = unstable.emacs;  # 31.0.90 pretest via overlay above
@@ -270,12 +271,17 @@ in lib.mkMerge [
       overrides = self: super:
         {
           inherit (unstable.emacsPackages) agent-shell;
-          # majutsu (magit-style jj UI) only exists in unstable.  Rebuild
-          # it against THIS package set's magit/transient/consult so the
-          # load-path doesn't end up with two copies of each.
+        }
+        # majutsu (magit-style jj UI) only exists in unstable.  Rebuild
+        # it against THIS package set's magit/transient/consult so the
+        # load-path doesn't end up with two copies of each.  (Absent on
+        # Intel Macs, where `unstable' is really stable — see lib/.)
+        // lib.optionalAttrs (unstable.emacsPackages ? majutsu) {
           majutsu = unstable.emacsPackages.majutsu.override {
             inherit (self) melpaBuild magit transient with-editor consult plz;
           };
+        }
+        // {
           # Upstream's treesit queries use predicate spellings emacs's
           # treesit rejects: `(#match "re" @cap)' (regexp-first, no `?')
           # and `(#equal @cap "s")' (no `?').  Emacs only accepts the
@@ -419,9 +425,6 @@ in lib.mkMerge [
         # ---- one-stop-shop additions ----
         magit notdeft
 
-        # ---- jujutsu (jj VCS) integration ----
-        majutsu          # magit-style jj UI (SPC g s in a jj repo)
-
         # ---- scratch ----
         persistent-scratch
 
@@ -436,7 +439,9 @@ in lib.mkMerge [
         jinx             # fast spell-check via libenchant (Apple Spell on macOS)
         agent-shell      # native emacs shell for ACP-protocol LLM agents
 
-      ]) ++ lib.optional ghostelSupported epkgs.ghostel;
+      ]) ++ lib.optional ghostelSupported epkgs.ghostel
+        # jj UI (SPC g j) — where the package exists (not on Intel Macs)
+        ++ lib.optional (epkgs ? majutsu) epkgs.majutsu;
       # ghostel = vterm replacement, ~2× faster.  Only included on
       # platforms where we have a prebuilt native module from upstream
       # (aarch64-darwin, x86_64-darwin, aarch64-linux, x86_64-linux).
