@@ -11,7 +11,6 @@ in {
         context7-mcp
         mcp-server-fetch
         mcp-server-sequential-thinking
-        serena
       ])
       ++ (with pkgs; [
         mcp-nixos

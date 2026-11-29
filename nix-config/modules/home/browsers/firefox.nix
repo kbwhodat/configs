@@ -15,23 +15,13 @@ in
     else
       false;
 
-  programs.firefox.package =
-    if isDarwin then
-      pkgs.firefox
-    else
-      pkgs.firefox.override {
-         # enableTridactylNative = true;
-        nativeMessagingHosts = [
-          pkgs.firefoxpwa
-        ];
-      };
+  programs.firefox.package = pkgs.firefox;
 
   programs.firefox.profiles =
     let
     userChrome = builtins.readFile ./chrome/darkchrome.css;
 
   extensions = with pkgs.nur.repos.rycee.firefox-addons; [
-      pwas-for-firefox
       sponsorblock
       proton-pass
       ublock-origin

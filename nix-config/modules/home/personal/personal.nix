@@ -35,10 +35,8 @@ in
     #clang
     perl
     ruby
-    pinentry-gtk2
     zip
     # anki
-    bruno
     uv
     bun
     ffmpeg

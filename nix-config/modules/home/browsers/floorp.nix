@@ -20,7 +20,6 @@ in
     else
       pkgs.floorp-bin.override {
         nativeMessagingHosts = [
-          pkgs.firefoxpwa
           pkgs.browserpass
       ];
     };
@@ -38,7 +37,6 @@ in
 
   isDefault = true;
   extensions = with pkgs.nur.repos.rycee.firefox-addons; [
-      pwas-for-firefox
       browserpass
       consent-o-matic
       sponsorblock

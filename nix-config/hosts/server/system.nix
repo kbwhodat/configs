@@ -8,8 +8,7 @@
       ../../modules/system/nvidia/cuda/cuda.nix
       ../../modules/system/ssh
       ../../modules/system/tailscale
-      ../../modules/system/nixos-config
-      ../../modules/system/nixos-config/performance
+      ../../modules/system/performance
       # ../../../../pkgs
     ];
 

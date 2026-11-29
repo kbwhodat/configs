@@ -12,6 +12,12 @@ after-login-command = []
 # Available commands : https://nikitabobko.github.io/AeroSpace/commands
 after-startup-command = []
 
+# Config format version (2 is current as of AeroSpace 0.21).
+config-version = 2
+
+# Re-apply this file whenever it is saved.
+auto-reload-config = true
+
 # Start AeroSpace at login.
 # Set to false because home-manager's launchd integration handles startup
 # (programs.aerospace.launchd.enable in modules/home/macos/aerospace.nix).
@@ -102,35 +108,31 @@ automatically-unhide-macos-hidden-apps = true
     # Trade-off: no cross-AeroSpace-workspace switching (Hammerspoon
     # doesn't model AeroSpace workspaces).  Accepted per user preference.
 
-    # See: https://nikitabobko.github.io/AeroSpace/commands#exec-and-forget
-    # You can uncomment the following lines to open up terminal with cmd + enter shortcut
-    # (like in i3)
-    cmd-enter = '''exec-and-forget osascript -e '
-    tell application "net.kovidgoyal.kitty"
-        do script
-        activate
-    end tell'
-    '''
-
-    # See: https://nikitabobko.github.io/AeroSpace/commands#layout
-    cmd-slash = 'layout tiles horizontal vertical'
-    cmd-comma = 'layout accordion vertical'
+    # Layout: alt-s = stacked (one window at a time), alt-e = side by side.
+    # (cmd-enter, cmd-slash and cmd-comma are deliberately NOT bound: they
+    # are send / comment / preferences in apps.)
 
     # See: https://nikitabobko.github.io/AeroSpace/commands#focus
     cmd-h = "focus left --boundaries all-monitors-outer-frame --ignore-floating"
     # cmd-l = "focus right --boundaries all-monitors-outer-frame --ignore-floating"
-    cmd-j = 'focus down --boundaries all-monitors-outer-frame --boundaries-action wrap-around-all-monitors'
-    cmd-k = 'focus up --boundaries all-monitors-outer-frame --boundaries-action wrap-around-all-monitors'
+    # cmd-j / cmd-k = next / previous window in the workspace.  Works the
+    # same in every layout and orientation, and wraps around.
+    cmd-j = 'focus --boundaries-action wrap-around-the-workspace dfs-next'
+    cmd-k = 'focus --boundaries-action wrap-around-the-workspace dfs-prev'
 
     # See: https://nikitabobko.github.io/AeroSpace/commands#move
     cmd-shift-h = ["move-node-to-monitor prev", "focus-monitor prev" ]
-    # cmd-shift-j = 'move down'
-    # cmd-shift-k = 'move up'
+    # Reorder windows inside the workspace.
+    alt-shift-h = 'move left'
+    alt-shift-j = 'move down'
+    alt-shift-k = 'move up'
+    alt-shift-l = 'move right'
     cmd-shift-l = ["move-node-to-monitor next", "focus-monitor next" ]
 
     # See: https://nikitabobko.github.io/AeroSpace/commands#resize
-    cmd-minus = 'resize smart -50'
-    cmd-equal = 'resize smart +50'
+    # alt, not cmd: cmd-minus / cmd-equal are zoom in every app.
+    alt-minus = 'resize smart -50'
+    alt-equal = 'resize smart +50'
 
     # See: https://nikitabobko.github.io/AeroSpace/commands#workspace
     cmd-1 = 'workspace 1'
@@ -144,20 +146,19 @@ automatically-unhide-macos-hidden-apps = true
     cmd-9 = 'workspace 9'
 
     # See: https://nikitabobko.github.io/AeroSpace/commands#move-node-to-workspace
-    cmd-shift-1 = 'move-node-to-workspace 1'
-    cmd-shift-2 = 'move-node-to-workspace 2'
-    cmd-shift-3 = 'move-node-to-workspace 3'
-    cmd-shift-4 = 'move-node-to-workspace 4'
-    cmd-shift-5 = 'move-node-to-workspace 5'
-    cmd-shift-6 = 'move-node-to-workspace 6'
-    cmd-shift-7 = 'move-node-to-workspace 7'
-    cmd-shift-8 = 'move-node-to-workspace 8'
-    cmd-shift-9 = 'move-node-to-workspace 9'
+    cmd-shift-1 = 'move-node-to-workspace --focus-follows-window 1'
+    cmd-shift-2 = 'move-node-to-workspace --focus-follows-window 2'
+    cmd-shift-3 = 'move-node-to-workspace --focus-follows-window 3'
+    cmd-shift-4 = 'move-node-to-workspace --focus-follows-window 4'
+    cmd-shift-5 = 'move-node-to-workspace --focus-follows-window 5'
+    cmd-shift-6 = 'move-node-to-workspace --focus-follows-window 6'
+    cmd-shift-7 = 'move-node-to-workspace --focus-follows-window 7'
+    cmd-shift-8 = 'move-node-to-workspace --focus-follows-window 8'
+    cmd-shift-9 = 'move-node-to-workspace --focus-follows-window 9'
 
     # ctrl-alt-cmd-shift-f = "fullscreen"
     alt-f = 'fullscreen'
     alt-s = 'layout v_accordion'
-    alt-w = 'layout v_accordion'
     alt-e = 'layout tiles vertical horizontal'
 
     # alt-h = 'split horizontal'
@@ -165,6 +166,8 @@ automatically-unhide-macos-hidden-apps = true
 
     # See: https://nikitabobko.github.io/AeroSpace/commands#workspace-back-and-forth
     cmd-tab = 'workspace-back-and-forth'
+    # Flip to the window you were just in (any workspace) and back.
+    alt-tab = 'focus-back-and-forth'
     # See: https://nikitabobko.github.io/AeroSpace/commands#move-workspace-to-monitor
     alt-shift-tab = 'move-workspace-to-monitor --wrap-around next'
 
@@ -190,3 +193,36 @@ automatically-unhide-macos-hidden-apps = true
     down = 'volume down'
     up = 'volume up'
     shift-down = ['volume set 0', 'mode main']
+
+# App homes: a new window of these apps opens on its workspace.
+# (Only applies as windows open; move one by hand with cmd-shift-<n>.)
+[[on-window-detected]]
+    if.app-id = 'app.zen-browser.zen'
+    run = 'move-node-to-workspace 1'
+
+[[on-window-detected]]
+    if.app-id = 'net.imput.helium'
+    run = 'move-node-to-workspace 1'
+
+[[on-window-detected]]
+    if.app-id = 'com.github.wez.wezterm'
+    run = 'move-node-to-workspace 2'
+
+# Emacs runs as a bare daemon (no app bundle), so AeroSpace floats it
+# by default.  Tile it like everything else.  Safe since 0.21, which
+# treats emacs child frames (doc popups) as popups.
+[[on-window-detected]]
+    if.app-name-regex-substring = 'emacs-stable'
+    run = ['layout tiling', 'move-node-to-workspace 3']
+
+[[on-window-detected]]
+    if.app-id = 'com.sublimetext.4'
+    run = 'move-node-to-workspace 4'
+
+[[on-window-detected]]
+    if.app-id = 'io.freetubeapp.freetube'
+    run = 'move-node-to-workspace 8'
+
+[[on-window-detected]]
+    if.app-id = 'rocks.spotifast.Spotifast'
+    run = 'move-node-to-workspace 9'

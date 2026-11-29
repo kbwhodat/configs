@@ -46,8 +46,8 @@ end)
 -- both fail; the PID route is the working path (and only works once
 -- the daemon owns at least one visible window).
 local function activateEmacsByPID(pid)
-  if not pid then return end
-  hs.osascript.applescript(string.format(
+  if not pid then return false end
+  return hs.osascript.applescript(string.format(
     'tell application "System Events"\n' ..
     '  set p to first process whose unix id is %d\n' ..
     '  set visible of p to true\n' ..
@@ -56,15 +56,29 @@ local function activateEmacsByPID(pid)
     pid))
 end
 
--- ctrl-shift-space → focus emacs (focus-only; silent no-op if no GUI frame).
-hs.hotkey.bind({"ctrl", "shift"}, "space", function()
-  local pidOutput = hs.execute(
+-- System Events quits itself after a few idle minutes; the next hotkey
+-- press then waited ~400ms for it to relaunch (measured, vs ~90ms warm).
+-- Quit delay 0 keeps it running.
+hs.osascript.applescript('tell application "System Events" to set quit delay to 0')
+
+local function findEmacsPID()
+  local out = hs.execute(
     "/usr/bin/pgrep -f 'emacs-stable.*--fg-daemon' | /usr/bin/head -n 1")
-  local pid = pidOutput and pidOutput ~= "" and tonumber((pidOutput:gsub("%s+", "")))
-  if pid and pid > 0 then
-    activateEmacsByPID(pid)
-  else
+  local pid = out and tonumber((out:gsub("%s+", "")))
+  return pid and pid > 0 and pid or nil
+end
+
+-- ctrl-shift-space → focus emacs (focus-only; silent no-op if no GUI frame).
+-- The daemon PID is remembered so pgrep only runs when it has changed
+-- (first press, or after the daemon restarts).
+local emacsPID = nil
+hs.hotkey.bind({"ctrl", "shift"}, "space", function()
+  if emacsPID and activateEmacsByPID(emacsPID) then return end
+  emacsPID = findEmacsPID()
+  if not emacsPID then
     hs.alert.show("emacs daemon not running", 1)
+  else
+    activateEmacsByPID(emacsPID)
   end
 end)
 

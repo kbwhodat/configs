@@ -34,7 +34,6 @@
   inputs.coding-agents.inputs.nixpkgs.follows = "unstable";
 
   inputs.bro-skill              = { url = "github:luchasarie/bro-skill";             flake = false; };
-  inputs.understand-anything    = { url = "github:Lum1104/Understand-Anything";       flake = false; };
   inputs.claude-plugins-official = { url = "github:anthropics/claude-plugins-official"; flake = false; };
 
   outputs = inputs@{ self, unstable, llm-agents, mcp-servers-nix, nixpkgs, nixos-hardware, home-manager, darwin, undetected-chromedriver, nur, sops-nix, zen-browser, ... }:
@@ -79,26 +78,26 @@
         util = mkHost {
           hostname = "util";
           system = "x86_64-linux";
-          profiles = [ "base" "server" ];
+          role = "nixos";
         };
 
         frame13 = mkHost {
           hostname = "frame13";
           system = "x86_64-linux";
-          profiles = [ "base" "desktop" "laptop" "workstation" ];
+          role = "nixos";
           extraModules = [ inputs.nixos-hardware.nixosModules.framework-13-7040-amd ];
         };
 
         server = mkHost {
           hostname = "server";
           system = "x86_64-linux";
-          profiles = [ "base" "server" ];
+          role = "nixos";
         };
 
         main = mkHost {
           hostname = "main";
           system = "x86_64-linux";
-          profiles = [ "base" "desktop" "workstation" "gaming" ];
+          role = "nixos";
         };
       };
 
@@ -106,26 +105,26 @@
 
         mac-work = mkDarwin {
           hostname = "mac-work";
-          system = "x86_64-darwin";
-          profiles = [ "base" "desktop" "workstation" "work" ];
+          system = "aarch64-darwin";
+          role = "darwin-work";
         };
 
         mac-studio = mkDarwin {
           hostname = "mac-studio";
           system = "aarch64-darwin";
-          profiles = [ "base" "desktop" "workstation" ];
+          role = "darwin-personal";
         };
 
         mac-personal = mkDarwin {
           hostname = "mac-personal";
           system = "aarch64-darwin";
-          profiles = [ "base" "desktop" "workstation" ];
+          role = "darwin-personal";
         };
 
         macbook-neo = mkDarwin {
           hostname = "macbook-neo";
           system = "aarch64-darwin";
-          profiles = [ "base" "desktop" "workstation" ];
+          role = "darwin-personal";
         };
       };
     };

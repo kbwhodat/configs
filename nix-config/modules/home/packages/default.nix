@@ -13,7 +13,7 @@ let cfg = config.modules.packages; in {
       Personal-flavored tools split from the base set so work hosts can
       exclude them: nmap (network scanner — corp security flag),
       newsboat (personal RSS), taskwarrior (personal task sync).
-      Off via profiles/home/work.nix.
+      Off via roles/darwin-work/home.nix.
     '';
   };
 

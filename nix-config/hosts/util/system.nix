@@ -10,7 +10,6 @@
       ./hardware.nix
       ../../modules/system/ssh
       ../../modules/system/tailscale
-      ../../modules/system/nixos-config
     ];
 
 

@@ -8,7 +8,7 @@ let cfg = config.modules.browsers; in {
 
   # Per-browser gate for PERSONAL browsers, referenced from the
   # bare-config sub-files.  Default true = personal hosts unchanged;
-  # profiles/home/work.nix flips it off so work never receives them.
+  # roles/darwin-work/home.nix flips it off so work never receives them.
   options.modules.browsers.zen.enable = lib.mkOption {
     type = lib.types.bool;
     default = true;

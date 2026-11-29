@@ -18,12 +18,12 @@ let
   # NOTE: this pin is why `nix flake update` never moves claude-code —
   # the version is hardcoded here, not taken from the `unstable` input.
   # Bumping requires editing the two bindings below.
-  claudeCodeVersion = "2.1.310";  # 2026-10-23 (npm `latest`); offers Sonnet 5.5 / Haiku 5.5
+  claudeCodeVersion = "2.1.323";  # 2026-11-12 (npm `latest`)
   claudeCodeChecksums = {
-    "darwin-arm64" = "ffb64331bc0ee1b69efb7c2c428bd3ab516bc31b75bf60886b356c97c1c25ffd";
-    "darwin-x64"   = "28fdbed5a84ef7d4205b5751c7f021e79151c4e319c4a401e48fe6aae86bbb39";
-    "linux-arm64"  = "9c64d9a7442436b65fcd7cc02c1aa0051bb5a7041e7788576ed3b5f29c447d54";
-    "linux-x64"    = "b73676430af12f97316a798b8371f81d640f90a58bdcb8f3ce56a835bb47df56";
+    "darwin-arm64" = "5432918d904a9b6afef7bb79d20df24d76052eabc1f41bceb84091d21f8889a7";
+    "darwin-x64"   = "d68f8e14d65a1784391775cc1aadaf0f217ae5155813a9f91526e846018a25c4";
+    "linux-arm64"  = "452dddff140b5caf00a5410333a3d6db82c73ea2dec74b1541fae18e97d47dca";
+    "linux-x64"    = "604d29a6869409106b6a1110bdadcc8b72e8654a5a865d23258f938a696e348e";
   };
   platformKey = "${pkgs.stdenv.hostPlatform.node.platform}-${pkgs.stdenv.hostPlatform.node.arch}";
   claudeCodePinned = unstable.claude-code.overrideAttrs (_: {

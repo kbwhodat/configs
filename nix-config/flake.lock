@@ -438,11 +438,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1788407666,
-        "narHash": "sha256-TeriKLuLWpteZ6vmcvbuGBPbUURnPfc1r32mOeYkAjw=",
+        "lastModified": 1795900274,
+        "narHash": "sha256-0l9UCJx3ruC2+/aSp9ADUU3GW+J+MhL5kJ0KMZf0lN4=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "5b1d29270f19a9f187290412c1f378d921b4cd10",
+        "rev": "bc5ffc08d62ccfde521668a84bef350949936e7b",
         "type": "github"
       },
       "original": {
@@ -558,7 +558,6 @@
         "nur": "nur",
         "sops-nix": "sops-nix",
         "thorium-browser": "thorium-browser",
-        "understand-anything": "understand-anything",
         "undetected-chromedriver": "undetected-chromedriver",
         "unstable": "unstable",
         "zen-browser": "zen-browser"
@@ -634,22 +633,6 @@
       "original": {
         "owner": "numtide",
         "repo": "treefmt-nix",
-        "type": "github"
-      }
-    },
-    "understand-anything": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1787726295,
-        "narHash": "sha256-jOTl0RBGgpWpC6PXQT9AYeEvbjkWmEK4xtKWPzyeoS8=",
-        "owner": "Lum1104",
-        "repo": "Understand-Anything",
-        "rev": "ba450c43425f3de6d43daf76526950ad8ca93536",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Lum1104",
-        "repo": "Understand-Anything",
         "type": "github"
       }
     },

@@ -1,29 +1,23 @@
 { inputs, overlays }:
 let
-  # Resolve a profile name into the file that exists at the given layer
-  # ("system" or "home"), or null if no file exists. Used by the factories
-  # below. Profiles are not yet populated in Step 1, but the signature is
-  # in place so Step 3 doesn't need to change the factory.
-  profilePath = layer: name:
-    let p = ../profiles + "/${layer}/${name}.nix";
-    in if builtins.pathExists p then p else null;
-
-  resolveProfiles = layer: profiles:
-    builtins.filter (p: p != null) (map (profilePath layer) profiles);
+  # A host is built from two layers, for both system and home config:
+  #   roles/<role>/{system,home}.nix      shared by every host with that role
+  #   hosts/<hostname>/{system,home}.nix  optional, only what is unique to that machine
+  optionalPath = p: if builtins.pathExists p then [ p ] else [ ];
+  layers = role: hostname: file:
+    [ (../roles + "/${role}/${file}") ]
+    ++ optionalPath (../hosts + "/${hostname}/${file}");
 
   mkHost = {
     hostname,
     system,
-    profiles ? [],
+    role,
     extraModules ? [],
-    systemPath ? ../hosts + "/${hostname}/system.nix",
-    homePath ? ../hosts + "/${hostname}/home.nix",
   }:
     inputs.nixpkgs.lib.nixosSystem {
       inherit system;
       specialArgs = { inherit inputs; };
-      modules = [
-        systemPath
+      modules = layers role hostname "system.nix" ++ [
         inputs.home-manager.nixosModules.home-manager
         {
           nixpkgs.overlays = overlays;
@@ -31,27 +25,23 @@ let
             useGlobalPkgs = true;
             useUserPackages = true;
             extraSpecialArgs = { inherit inputs; };
-            users.katob = import homePath;
+            users.katob.imports = layers role hostname "home.nix";
             backupFileExtension = "backup";
           };
         }
-      ] ++ resolveProfiles "system" profiles
-        ++ extraModules;
+      ] ++ extraModules;
     };
 
   mkDarwin = {
     hostname,
     system,
-    profiles ? [],
+    role,
     extraModules ? [],
-    systemPath ? ../hosts + "/${hostname}/system.nix",
-    homePath ? ../hosts + "/${hostname}/home.nix",
   }:
     inputs.darwin.lib.darwinSystem {
       inherit system;
       specialArgs = { inherit inputs hostname; };
-      modules = [
-        systemPath
+      modules = layers role hostname "system.nix" ++ [
         inputs.home-manager.darwinModules.home-manager
         {
           nixpkgs.overlays = overlays;
@@ -60,12 +50,11 @@ let
             useGlobalPkgs = true;
             useUserPackages = true;
             extraSpecialArgs = { inherit inputs hostname; };
-            users.katob.imports = [ homePath ] ++ resolveProfiles "home" profiles;
+            users.katob.imports = layers role hostname "home.nix";
             backupFileExtension = "backup";
           };
         }
-      ] ++ resolveProfiles "system" profiles
-        ++ extraModules;
+      ] ++ extraModules;
     };
 in {
   inherit mkHost mkDarwin;

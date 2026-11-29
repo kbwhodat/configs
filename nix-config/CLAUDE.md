@@ -1,44 +1,76 @@
 # nix-config — Project Conventions for Agents
 
-Read this first. It documents the structure and patterns of this Nix flake so changes stay consistent. **When in doubt, copy the nearest sibling file — every directory has 3-10 examples of its own pattern.**
+Read this first. It documents the structure and patterns of this Nix flake so changes stay consistent. **When in doubt, copy the nearest sibling file.**
 
-## Layout
+## Where things live
 
 ```
-flake.nix              # inputs + nixosConfigurations + darwinConfigurations
-flake.lock             # do not hand-edit; use `nix flake lock --update-input <name>`
-lib/default.nix        # mkHost / mkDarwin factories — single source of truth for host wiring
-hosts/<name>/          # thin per-host wrappers (system.nix, home.nix) — usually one-liners
-hosts/_shared/         # shared host blueprints (darwin-personal-home.nix, nixos-home.nix, ...)
-modules/home/<topic>/  # home-manager modules, one file per program
-modules/system/<topic>/ # system-level modules (nvidia, ssh, ...)
-profiles/system/       # composable system profiles (base, desktop, server, gaming, ...)
-profiles/home/         # composable home profiles (mirror system list)
-pkgs/by-name/          # custom packages (nixpkgs `by-name` layout)
-pkgs/overlay.nix       # overlay that exposes pkgs/by-name/* as pkgs.<name>
+flake.nix          # inputs + the list of hosts (each host names its role)
+lib/default.nix    # mkHost / mkDarwin — how a host is assembled
+roles/<role>/      # what a KIND of machine gets: system.nix + home.nix
+hosts/<name>/      # only what is unique to ONE machine (hardware, hostname, quirks)
+modules/home/      # home-manager building blocks, grouped by topic
+modules/system/    # system-level building blocks (ssh, tailscale, nvidia, ...)
+pkgs/by-name/      # custom packages
+scripts/           # scripts referenced by absolute path at runtime (start_colima.sh)
+secrets/           # sops-encrypted secrets
 ```
+
+**To find anything:** a program's config is `modules/home/<topic>/<program>.nix`. Which machines get a topic is the `imports` list in `roles/<role>/home.nix`. A machine-only tweak is `hosts/<name>/`.
+
+| I want to change…                       | Go to                                  |
+| --------------------------------------- | -------------------------------------- |
+| emacs / neovim / zed / sublime          | `modules/home/editors/`                |
+| zsh / bash / tmux / direnv              | `modules/home/shell/`                  |
+| wezterm / kitty / alacritty / rio       | `modules/home/terminals/`              |
+| jujutsu / gpg / node / flutter / repos  | `modules/home/dev/`                    |
+| language servers                        | `modules/home/lsp/`                    |
+| Claude Code / opencode / MCP / prompts  | `modules/home/ai/`                     |
+| zen / firefox / chrome / thorium        | `modules/home/browsers/`               |
+| aerospace / hammerspoon / hidutil       | `modules/home/macos/`                  |
+| i3 / rofi / readers / desktop extras    | `modules/home/linux/`                  |
+| syncthing / sc-im / bookokrat           | `modules/home/apps/`                   |
+| plain CLI package lists                 | `modules/home/packages/`, `personal/`  |
+| macOS defaults, homebrew, launchd       | `roles/darwin-personal/system.nix`     |
+| what the work laptop does NOT get       | `roles/darwin-work/home.nix`           |
+| shared NixOS system config              | `roles/nixos/system.nix`               |
 
 ## Host wiring
 
-`flake.nix` calls `mkHost` (NixOS) or `mkDarwin` (macOS) per host. Both factories live in `lib/default.nix`. A host entry looks like:
+`flake.nix` calls `mkHost` (NixOS) or `mkDarwin` (macOS) per host:
 
 ```nix
 macbook-neo = mkDarwin {
   hostname = "macbook-neo";
   system = "aarch64-darwin";
-  profiles = [ "base" "desktop" "workstation" ];
+  role = "darwin-personal";
 };
 ```
 
-`profiles` resolves to `profiles/system/<name>.nix` and `profiles/home/<name>.nix` (silently skipped if a layer doesn't exist). Per-host files live at `hosts/<name>/{system,home}.nix` and almost always just `imports = [ ../_shared/<blueprint>.nix ]`. Don't add config in the per-host file unless it's truly host-specific — push it to a shared blueprint or a module.
+A host is two layers, for both system and home config:
+
+1. `roles/<role>/{system,home}.nix` — always loaded.
+2. `hosts/<hostname>/{system,home}.nix` — loaded only if the file exists.
+
+Macs have no `hosts/` directory at all; the role is the whole definition. Don't put config in `hosts/<name>/` unless it is truly unique to that machine — put it in the role or a module.
+
+| Host         | System            | Role            | Notes                                                    |
+| ------------ | ----------------- | --------------- | -------------------------------------------------------- |
+| util         | x86_64-linux      | nixos           |                                                          |
+| frame13      | x86_64-linux      | nixos           | framework-13 hw; opts out of desktop extras + gaming     |
+| server       | x86_64-linux      | nixos           | nvidia                                                   |
+| main         | x86_64-linux      | nixos           | nvidia, steam                                            |
+| mac-work     | aarch64-darwin    | darwin-work     | see work policy in the role                              |
+| mac-studio   | aarch64-darwin    | darwin-personal |                                                          |
+| mac-personal | aarch64-darwin    | darwin-personal |                                                          |
+| macbook-neo  | aarch64-darwin    | darwin-personal |                                                          |
 
 ## Per-program module pattern (CRITICAL)
 
-**Every program/agent/tool gets its own file** under `modules/<scope>/<topic>/<name>.nix` with an `enable` flag. The topic's `default.nix` is an umbrella that imports the per-program files and toggles them on with `mkDefault true`. Do **not** stuff package installs into the umbrella's `default.nix` — break the rule and you fight the whole repo.
-## Host platform map
+**Every program/agent/tool gets its own file** under `modules/<scope>/<topic>/<name>.nix`. The topic's `default.nix` is an umbrella that imports the per-program files. Do **not** stuff package installs into the umbrella's `default.nix`. A commented-out line in an umbrella's `imports` is a parked module: the file exists but is switched off.
 
-| Host         | System            | Notes                                                                     |
-| ------------ | ----------------- | ------------------------------------------------------------------------- |
+New modules should carry an `enable` flag, toggled on from the umbrella with `mkDefault true` (see `modules/home/ai/`). Older topics import bare config files with no per-program flag; match whichever style the topic already uses.
+
 ### Template (per-program file)
 
 ```nix
@@ -76,7 +108,7 @@ let cfg = config.modules.<topic>; in {
 }
 ```
 
-Canonical examples to copy from: `modules/home/ai/jobdrop.nix` (uv-tool install), `modules/home/ai/hermes.nix` (activation script).
+Canonical example to copy from: `modules/home/ai/jobdrop.nix` (uv-tool install).
 
 ## Adding a flake input
 
@@ -98,20 +130,7 @@ Canonical examples to copy from: `modules/home/ai/jobdrop.nix` (uv-tool install)
 
 ## Custom packages
 
-Drop a `package.nix` under `pkgs/by-name/<name>/` (nixpkgs `by-name` layout). `pkgs/overlay.nix` picks it up automatically and exposes it as `pkgs.<name>`.
-
-
-
-
-
-| util         | x86_64-linux      | server profile                                                            |
-| frame13      | x86_64-linux      | desktop+laptop+workstation, framework-13 hw                               |
-| server       | x86_64-linux      | server profile                                                            |
-| main         | x86_64-linux      | desktop+workstation+gaming                                                |
-| mac-work     | **x86_64-darwin** | Intel mac — many flakes don't build for this; gate flake-sourced packages |
-| mac-studio   | aarch64-darwin    |                                                                           |
-| mac-personal | aarch64-darwin    |                                                                           |
-| macbook-neo  | aarch64-darwin    | personal blueprint                                                        |
+Add `pkgs/by-name/<name>/default.nix`, then register it with a `callPackage` line in `pkgs/by-name/default.nix`. `pkgs/overlay.nix` exposes it as `pkgs.<name>`.
 
 ## Verification
 
@@ -122,7 +141,8 @@ Drop a `package.nix` under `pkgs/by-name/<name>/` (nixpkgs `by-name` layout). `p
 
 ## Notes that bite
 
-- `home.sessionPath = [ "$HOME/.local/bin" ]` lives in `modules/home/ai/default.nix` for uv-tool installs (jobdrop, hermes).
+- `home.sessionPath = [ "$HOME/.local/bin" ]` lives in `modules/home/ai/default.nix` for uv-tool installs (jobdrop).
 - Modules that need `unstable` import it explicitly: `import inputs.unstable { system = pkgs.stdenv.hostPlatform.system; ... }`. See `modules/home/ai/rtk.nix`.
 - `extraSpecialArgs = { inherit inputs; }` (and `hostname` on darwin) is set in `lib/default.nix` — that's how modules get `inputs`.
 - Don't `nixpkgs.overlays = [...]` in a module; overlays go through `lib/default.nix` and the `overlays` list in `flake.nix`.
+- `scripts/start_colima.sh` is launched by launchd via its absolute repo path (see `roles/darwin-*/system.nix`); moving it needs a rebuild.

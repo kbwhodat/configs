@@ -8,7 +8,7 @@ in
     ./_extensions/zen.nix
   ];
 
-  # Gated: work hosts disable via profiles/home/work.nix (the wrapper
+  # Gated: work hosts disable via roles/darwin-work/home.nix (the wrapper
   # re-signs the app bundle — endpoint-security bait on managed macs).
   programs.zen-browser.enable = config.modules.browsers.zen.enable;
 
@@ -32,7 +32,6 @@ in
 
   isDefault = true;
   extensions = with pkgs.nur.repos.rycee.firefox-addons; [
-      pwas-for-firefox
       sponsorblock
       proton-pass
       ublock-origin
