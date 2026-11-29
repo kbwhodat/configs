@@ -15,7 +15,7 @@ let
     owner = "NeoVintageous";
     repo = "NeoVintageous";
     rev = "master";
-    hash = "sha256-ROWa64+eRY34XxufOkyPoO2WhulUz9Xh9eod1O8yORA=";
+    hash = "sha256-5so5jHpEgd0a5Q6zl1lXKxZHJnqJ5XHCvgl/6OtgHuI=";
   };
 in {
   # macOS install is handled elsewhere (Homebrew cask).
