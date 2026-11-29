@@ -34,8 +34,6 @@ let
     };
   });
 
-  claudeHookPath = "${config.home.homeDirectory}/.claude/hooks/rtk-rewrite.sh";
-
   # Plugin/skill source trees come from flake inputs (see flake.nix).
   # `flake.lock` pins them, so a push to upstream `main` no longer
   # invalidates a hard-coded sha256 here. Bump deliberately via
@@ -176,7 +174,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
         hooks.PreToolUse = [
           {
             matcher = "Bash";
-            hooks = [ { type = "command"; command = claudeHookPath; } ];
+            hooks = [ { type = "command"; command = "rtk hook claude"; } ];
           }
         ];
         # Claude Code's shell tool is named "Bash" regardless of the
