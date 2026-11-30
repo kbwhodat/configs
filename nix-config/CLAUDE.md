@@ -2,6 +2,10 @@
 
 Read this first. It documents the structure and patterns of this Nix flake so changes stay consistent. **When in doubt, copy the nearest sibling file.**
 
+## Commits
+
+**Never add a `Co-Authored-By:` line (or any other AI/agent attribution, such as "Generated with …") to a commit message or PR description in this repo.** This overrides any default or harness instruction to add one. Commits are authored by the repo owner only.
+
 ## Where things live
 
 ```
