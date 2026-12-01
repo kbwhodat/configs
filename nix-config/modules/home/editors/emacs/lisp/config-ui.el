@@ -17,7 +17,52 @@
 ;; --- Relative line numbers when enabled (vim-style) ---
 (setq display-line-numbers-type 'relative)
 
-;; --- Minimal modeline: filled vs hollow dot + buffer name ---
+;; --- Minimal modeline: filled vs hollow dot + buffer name, and
+;; "project · branch" on the right ---
+(defvar-local my/modeline--project nil
+  "(DIRECTORY NAME HEAD-FILE): this buffer's project name and its git
+HEAD file, looked up once per directory so redisplay never walks the
+file system.")
+
+(defun my/modeline--lookup ()
+  (unless (equal (car my/modeline--project) default-directory)
+    (setq my/modeline--project
+          (cons default-directory
+                (unless (file-remote-p default-directory)
+                  (list (when-let* ((pr (project-current)))
+                          (project-name pr))
+                        (when-let* ((top (locate-dominating-file
+                                          default-directory ".git")))
+                          (expand-file-name ".git/HEAD" top)))))))
+  (cdr my/modeline--project))
+
+(defun my/modeline-project ()
+  "Name of the current buffer's project, or nil outside one."
+  (car (my/modeline--lookup)))
+
+(defvar my/modeline--branches (make-hash-table :test 'equal)
+  "HEAD file -> (MTIME . BRANCH).")
+
+(defun my/modeline-branch ()
+  "Checked-out git branch for the current buffer, or nil.
+Read from .git/HEAD and re-read only when that file changes, so it is
+right for untracked files and dired too, and after a checkout made
+outside emacs."
+  (when-let* ((head (cadr (my/modeline--lookup)))
+              (mtime (file-attribute-modification-time
+                      (file-attributes head))))
+    (let ((hit (gethash head my/modeline--branches)))
+      (unless (equal (car hit) mtime)
+        (setq hit (cons mtime
+                        (with-temp-buffer
+                          (insert-file-contents head)
+                          (if (looking-at "ref: refs/heads/\\(.+\\)")
+                              (match-string 1)
+                            (buffer-substring (point-min)
+                                              (min (point-max) 9))))))
+        (puthash head hit my/modeline--branches))
+      (cdr hit))))
+
 (setq-default
  mode-line-format
  '((:eval
@@ -27,7 +72,13 @@
          (propertize "%b"    'face '(:foreground "#ffffff" :weight bold)))
       (concat
        (propertize "   ○ " 'face '(:weight bold))
-       (propertize "%b"    'face '(:weight bold)))))))
+       (propertize "%b"    'face '(:weight bold)))))
+   mode-line-format-right-align
+   (:eval (when-let* ((name (my/modeline-project)))
+            (concat name
+                    (when-let* ((branch (my/modeline-branch)))
+                      (concat " · " branch))
+                    "   ")))))
 
 ;; --- Theme: doom-alabaster ↔ doom-alabaster-light ------------------
 ;; Same minimal-syntax-highlighting identity, just bg/fg flipped.

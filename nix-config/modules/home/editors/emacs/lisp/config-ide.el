@@ -171,7 +171,11 @@ e.g. `lsp-pyright')."
   ;; FlakeOutput" — a nil-side parser bug).  All it buys is
   ;; completions INSIDE flake inputs; core completion/diagnostics/
   ;; formatting don't need it.
-  (setq lsp-nix-nil-auto-eval-inputs nil))
+  (setq lsp-nix-nil-auto-eval-inputs nil)
+  ;; The nag itself comes from a second setting, `autoArchive', which
+  ;; this lsp-mode has no variable for.  Unset = ask every start;
+  ;; false = never ask, never fetch.
+  (lsp-register-custom-settings '(("nil.nix.flake.autoArchive" nil t))))
 
 ;; --- lsp-ui: visual layers (doc popup, sideline, peek) ------------
 ;; All four submodes ON so you can see what each does.  Each can be

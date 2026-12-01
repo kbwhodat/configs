@@ -84,10 +84,46 @@
     (string= (file-name-as-directory (expand-file-name (project-root pr)))
              root)))
 
+(defun my/project-open-roots ()
+  "Roots of the projects that have a file open, most recently used
+first.  Session-restore placeholders count as open."
+  (let (roots)
+    (dolist (b (buffer-list))
+      (when-let* ((file (or (buffer-file-name b)
+                            (buffer-local-value 'my/session-lite--lazy-file b)))
+                  ((not (file-remote-p file)))
+                  (pr (project-current nil (file-name-directory file))))
+        (let ((root (abbreviate-file-name
+                     (file-name-as-directory
+                      (expand-file-name (project-root pr))))))
+          (unless (member root roots) (push root roots)))))
+    (nreverse roots)))
+
+(defun my/project-read-open ()
+  "Pick among the projects with files open; the one you are in is last.
+With none open, fall back to every known project."
+  (let* ((roots (my/project-open-roots))
+         (here (when-let* ((pr (project-current)))
+                 (abbreviate-file-name
+                  (file-name-as-directory (expand-file-name (project-root pr)))))))
+    (if (null roots)
+        (project-prompt-project-dir)
+      (when (member here roots)
+        (setq roots (append (remove here roots) (list here))))
+      (completing-read
+       "Open project: "
+       (lambda (string pred action)
+         (if (eq action 'metadata)
+             '(metadata (display-sort-function . identity)
+                        (cycle-sort-function . identity))
+           (complete-with-action action roots string pred)))
+       nil t))))
+
 (defun my/project-switch (dir)
   "Switch to project DIR: its most recently used file buffer.
-With nothing of that project open, pick a file in it instead."
-  (interactive (list (project-prompt-project-dir)))
+With nothing of that project open, pick a file in it instead.
+Interactively, offers only the projects that have files open."
+  (interactive (list (my/project-read-open)))
   (let* ((root (file-name-as-directory (expand-file-name dir)))
          ;; `buffer-list' is most-recent-first
          (buffer (seq-find (lambda (b) (my/project-file-buffer-p b root))
@@ -96,6 +132,11 @@ With nothing of that project open, pick a file in it instead."
         (switch-to-buffer buffer)
       (let ((project-current-directory-override root))
         (project-find-file)))))
+
+(defun my/project-switch-any ()
+  "Switch to any project you have ever worked in, open or not."
+  (interactive)
+  (my/project-switch (project-prompt-project-dir)))
 
 ;; SPC p b / SPC b b: the FILES open in this project, nothing else —
 ;; no *lsp-log*, no terminals, no recent-file or other-project groups.
@@ -207,7 +248,8 @@ Limited to the current project when the current buffer is in one."
       ;; did not exist until something else happened to load project.el.
       (my/leader
         "p"  '(:ignore t :which-key "project")
-        "pp" '(my/project-switch      :which-key "switch project")
+        "pp" '(my/project-switch      :which-key "switch project (open)")
+        "pP" '(my/project-switch-any  :which-key "switch project (any)")
         "pf" '(project-find-file      :which-key "find file")
         "pb" '(consult-project-buffer :which-key "file buffers")
         "pB" '(my/project-all-buffers :which-key "all buffers (logs, terminals)")
