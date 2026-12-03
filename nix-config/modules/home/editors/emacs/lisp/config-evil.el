@@ -1,10 +1,9 @@
 ;;; config-evil.el --- Evil + leader + which-key -*- lexical-binding: t; -*-
 ;;; Commentary:
-;; evil-collection deferred 0.5s idle (keymaps for ~100 modes).
-;; which-key delay tightened from 1.0s to 0.3s.
+;; evil-collection init is deferred to 0.5s idle.
 ;;; Code:
 
-;; --- Must be set BEFORE evil loads ---
+;; Must be set before evil loads.
 (setq evil-want-C-u-scroll t
       evil-want-C-i-jump t
       evil-want-keybinding nil)
@@ -25,13 +24,7 @@
    0.5 nil
    (lambda () (evil-collection-init))))
 
-;; Restored-buffer state normalizer.  Session-lite recreates buffers
-;; ~0.1s after the first frame; evil-collection-init runs at 0.5s idle
-;; — so restored buffers of modes it registers can be
-;; evil-initialized under PRE-registration rules and get stuck in
-;; emacs state (dead vim keys; first observed with restored documents
-;; 2026-07-23).  After each mode's setup, re-initialize any existing
-;; buffer stuck in emacs state whose mode now prescribes otherwise.
+;; Buffers restored before evil-collection-init stick in emacs state.
 (defun my/evil-normalize-existing-buffers (&rest _)
   "Fix buffers evil-initialized before their mode was registered."
   (dolist (buf (buffer-list))
@@ -47,25 +40,17 @@
   :after evil
   :config (global-evil-surround-mode 1))
 
-;; vim-commentary: `gcc' toggles the line, `gc' is an operator so it
-;; composes with everything — `gcap' (paragraph), `gcif' (function via
-;; treesit textobj), visual selection + `gc'.  Comment syntax comes
-;; from each major mode, so it does the right thing in nix/elisp/go/py.
+;; `gcc' toggles a line; `gc' is an operator (`gcap', visual + `gc').
 (use-package evil-commentary
   :after evil
   :config (evil-commentary-mode 1))
 
-;; --- vim's Ctrl-6 alternate-buffer bounce ---------------------------
-;; Evil binds C-^ (what TERMINALS send for Ctrl-6), but GUI emacs
-;; reports the physical Ctrl-6 press as C-6 — unbound.  Bind both to
-;; the window-local last-buffer switch so the vim reflex works.
+;; C-6, not C-^: GUI emacs reports C-6 (terminals send C-^).
 (with-eval-after-load 'evil
   (define-key evil-normal-state-map (kbd "C-6") #'evil-switch-to-windows-last-buffer)
   (define-key evil-motion-state-map (kbd "C-6") #'evil-switch-to-windows-last-buffer))
 
-;; --- Ctrl-Q = blockwise-visual (alias for vanilla evil's C-v) -------
-;; C-q stays as `quoted-insert' in insert state so you can still
-;; insert literal tabs / control chars there.
+;; C-q = C-v (block visual); insert state keeps `quoted-insert'.
 (with-eval-after-load 'evil
   (define-key evil-normal-state-map (kbd "C-q") #'evil-visual-block)
   (define-key evil-motion-state-map (kbd "C-q") #'evil-visual-block)
@@ -76,53 +61,30 @@
   :after undo-fu
   :config (global-undo-fu-session-mode 1))
 
-;; Keybinding discovery is on-demand: any prefix + C-h (e.g. `SPC C-h',
-;; `SPC w C-h', `M-SPC C-h') opens the bindings as a SEARCHABLE
-;; MINIBUFFER LIST (embark's `prefix-help-command', wired in
-;; config-completion.el) — type to filter, RET executes.  which-key's
-;; auto-popup was hated and is not loaded; the `:which-key' labels on
-;; bindings below are inert unless it is loaded again.
+;; which-key is not loaded (labels are inert): prefix + C-h lists keys
+;; via embark (config-completion.el).
 
 (use-package general
   :config
-  ;; Predefine the leader keymap so we can pass its value (not symbol)
-  ;; to the M-SPC alias below — passing the symbol made general try to
-  ;; call it as a command, hence the `commandp' error.
+  ;; M-SPC below needs the keymap value; the symbol fails `commandp'.
   (defvar my/leader-prefix-map (make-sparse-keymap)
     "Leader keymap.  Invoked by both `SPC' and `M-SPC' in every state.")
 
   (general-create-definer my/leader
-    ;; SPC = leader in MODAL states only (normal/visual/motion).  Do
-    ;; NOT include insert/emacs here — that would shadow plain SPC in
-    ;; vterm / minibuffer / magit popups, breaking typing.
+    ;; Not insert/emacs state: SPC must stay plain for typing.
     :states '(normal visual motion)
     :keymaps 'override
     :prefix "SPC"
     :prefix-map 'my/leader-prefix-map)
 
-  ;; M-SPC = same leader, accessible from every state including insert
-  ;; and emacs.  Bound at the top level of the override map (not a
-  ;; state-specific aux map), so it works regardless of evil state and
-  ;; doesn't collide with plain SPC.  Pair with adding "M-SPC" to
-  ;; `vterm-keymap-exceptions' (config-term.el) so vterm passes it
-  ;; through to emacs instead of forwarding to the shell.
+  ;; M-SPC = leader in every state; it must also be listed in
+  ;; `ghostel-keymap-exceptions' (config-term.el).
   (define-key general-override-mode-map (kbd "M-SPC") my/leader-prefix-map)
 
-  ;; Belt-and-suspenders: in some major modes (`*Messages*',
-  ;; help-mode, magit, etc.) evil's `evil-motion-state-map' default
-  ;; binding (`SPC' = `evil-forward-char') wins over the general-
-  ;; override aux through evil's intercept chain.  Re-bind SPC in evil's
-  ;; own motion-state-map to the leader prefix so SPC works as the
-  ;; leader EVERYWHERE normal/motion/visual state is active.  Loses
-  ;; SPC = forward-char in motion state, but `l' still does that.
+  ;; Motion-state SPC beats the override map in help/magit buffers.
   (with-eval-after-load 'evil
     (define-key evil-motion-state-map (kbd "SPC") my/leader-prefix-map))
 
-  ;; --- windmove leaves (preserved from user's existing setup) ---
-  ;; Edge moves error loudly — moving DOWN with no window below tries
-  ;; the (inactive) minibuffer and yells "Minibuffer is inactive",
-  ;; which reads like breakage when it just means "nothing there".
-  ;; Demote all windmove edge errors to a quiet echo message.
   (defun my/windmove-quiet (orig &rest args)
     "Turn windmove's edge errors into a calm no-op message."
     (condition-case nil
@@ -136,32 +98,19 @@
     "k" '(windmove-up    :which-key "↑ window")
     "l" '(windmove-right :which-key "→ window"))
 
-  ;; --- buffers / quit / nav ---
   (my/leader
     "b"  '(:ignore t :which-key "buffers")
-    ;; `bb' — buffers of the project you are in; from a buffer outside
-    ;; any project it asks which project.  `bB' — every buffer.
-    "bb" '(consult-project-buffer :which-key "switch (this project)")
-    "bB" '(consult-buffer    :which-key "switch (all buffers)")
-    ;; `kill-this-buffer' was retired in emacs 30 — it errors unless
-    ;; called as a menu event.  Use `kill-buffer' (prompts via vertico)
-    ;; for "kill a buffer" and `kill-current-buffer' for the no-prompt
-    ;; "kill the one I'm in" path.
+    "bb" '(consult-buffer      :which-key "switch (all buffers)")
+    ;; not `kill-this-buffer': it errors outside a menu since emacs 30
     "bd" '(kill-buffer         :which-key "kill (pick)")
     "bq" '(bury-buffer         :which-key "bury (hide, keep)")
     "d"  '(kill-current-buffer :which-key "kill current")
     "D"  '(bury-buffer         :which-key "bury current")
-    ;; Cycle file buffers of the current project (all file buffers
-    ;; outside a project).  See config-completion.el.
     "TAB" '(evil-switch-to-windows-last-buffer :which-key "last buffer")
     ";"  '(my/previous-file-buffer :which-key "prev buffer (project)")
     "'"  '(my/next-file-buffer     :which-key "next buffer (project)")
     "q"  '(save-buffers-kill-terminal :which-key "quit"))
 
-  ;; --- windows ---
-  ;;   SPC -   split below  (key looks like a horizontal divider)
-  ;;   SPC \   split right  (key looks like a vertical divider)
-  ;; Both jump into the new window so you can start typing immediately.
   (defun my/split-below ()
     (interactive) (split-window-below) (other-window 1))
   (defun my/split-right ()
@@ -191,10 +140,7 @@
     "wu" '(winner-undo        :which-key "layout undo")
     "wr" '(winner-redo        :which-key "layout redo"))
 
-  ;; --- help under SPC ? (SPC h is windmove leaf — general rejects double-bind) ---
-  ;; `helpful' replaces describe-* for function/var/key — adds callers,
-  ;; references, and source jump.  `describe-mode' has no helpful peer
-  ;; (mode docstrings come from the major mode object, not a symbol).
+  ;; Help is SPC ? because SPC h is windmove.
   (my/leader
     "?"   '(:ignore t :which-key "help")
     "? k" '(helpful-key       :which-key "describe key")
@@ -202,13 +148,11 @@
     "? v" '(helpful-variable  :which-key "describe var")
     "? m" '(describe-mode     :which-key "describe mode"))
 
-  ;; --- toggles ---
   (my/leader
     "t"  '(:ignore t :which-key "toggle")
     "tl" '(display-line-numbers-mode :which-key "line numbers")
     "tw" '(visual-line-mode          :which-key "wrap")))
 
-;; --- helpful: also rebind the C-h prefix globally --------------------
 (use-package helpful
   :defer t
   :commands (helpful-callable helpful-variable helpful-key helpful-command
@@ -219,14 +163,8 @@
          ("C-h x" . helpful-command)
          ("C-h o" . helpful-symbol)))
 
-;; --- Tree-sitter text objects (syntax units as vim text objects) -----
-;; Uses the same treesit grammars the *-ts-modes run on.  Adds:
-;;   dif / daf   delete inner/whole function       vif / vaf  select it
-;;   cic / vac   change/select class
-;;   cia / daa   change inner argument / delete argument (incl. comma)
-;;   dil / val   loops
-;; Languages without bundled queries (e.g. nix) just echo
-;; "No textobject query" — harmless no-op.
+;; Tree-sitter text objects: if/af function, ic/ac class, ia/aa
+;; argument, il/al loop.
 (use-package evil-textobj-tree-sitter
   :after evil
   :config
@@ -247,7 +185,7 @@
   (define-key evil-inner-text-objects-map "l"
               (evil-textobj-tree-sitter-get-textobj "loop.inner")))
 
-;; --- Avy under SPC SPC (SPC j is windmove leaf — general rejects double-bind) ---
+;; Avy is SPC SPC because SPC j is windmove.
 (use-package avy
   :defer t
   :commands (avy-goto-word-1 avy-goto-line avy-goto-char-timer)

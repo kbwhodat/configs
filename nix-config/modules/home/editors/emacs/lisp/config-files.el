@@ -1,12 +1,10 @@
 ;;; config-files.el --- Oil/netrw-style bottom-popup dired -*- lexical-binding: t; -*-
 ;;; Commentary:
-;; `-' from any buffer → bottom 40% dired popup of file's dir.
-;; `-' in dired → up one.  RET on dir → navigate.  RET on file →
-;; open in source window + close popup.  `/' = vim search (evil).
+;; `-' pops dired at the bottom, or goes up when already in dired.
+;; RET on a file opens it in the source window and closes the popup.
 ;;; Code:
 
-;; Route dired buffers to a bottom 40% side window.  Match by mode
-;; (dired buffer names are the directory path, not `*Dired*').
+;; Matched by mode: dired buffer names are the directory path.
 (add-to-list 'display-buffer-alist
              '((lambda (buf _action)
                  (with-current-buffer buf
@@ -17,8 +15,7 @@
                (window-height . 0.4)
                (window-parameters . ((no-other-window . nil)))))
 
-;; Directories in bold so they stand out from files at a glance.  A
-;; face spec (not `set-face-attribute') so it survives the theme toggle.
+;; A face spec, not `set-face-attribute': survives the theme toggle.
 (custom-set-faces '(dired-directory ((t (:weight bold)))))
 
 (defvar my/dired-popup-source-window nil
@@ -81,11 +78,8 @@ Asks once, listing them, before anything is removed."
   (unwind-protect (dired-do-delete)
     (dired-unmark-all-marks)))
 
-;; --- Undo for dired deletes (oil-style `u') --------------------------
-;; A dired delete moves the files into a holding folder instead of
-;; removing them, so `u' can put them back.  The folder is emptied each
-;; time emacs starts: until then a delete frees no disk space, after
-;; that it is permanent.  Deletes made anywhere else are untouched.
+;; Deletes move to a holding folder (emptied on the next start) so `u'
+;; can restore them; until then a delete frees no disk space.
 (defvar my/dired-undo-dir
   (expand-file-name "emacs/dired-undo/"
                     (or (getenv "XDG_CACHE_HOME") "~/.cache"))
@@ -138,7 +132,6 @@ Each is a list of (ORIGINAL . HELD) file-name pairs.")
     (when (derived-mode-p 'dired-mode) (revert-buffer))
     (message "Restored %d of %d" n (length batch))))
 
-;; empty the holding folder left by the previous session
 (run-with-idle-timer
  30 nil (lambda ()
           (unless my/dired-undo-stack
@@ -150,14 +143,8 @@ Each is a list of (ORIGINAL . HELD) file-name pairs.")
   (if (window-parameter (selected-window) 'window-side)
       (delete-window) (quit-window)))
 
-;; netrw/oil keymap inside dired buffers — no need to learn dired defaults.
-;; Named function so it can be applied TWICE: once when dired loads,
-;; and again after evil-collection sets up its dired bindings —
-;; evil-collection initializes on an idle timer AFTER our
-;; with-eval-after-load registration, so its bindings land later and
-;; were clobbering ours (observed: RET reverted to stock
-;; `dired-find-file', opening files INSIDE the popup instead of
-;; routing them to the main window).
+;; Applied twice: evil-collection sets up dired later (idle timer)
+;; and would otherwise replace these.
 (defun my/dired-evil-keys ()
   "Apply the netrw-style dired keymap (idempotent)."
   (define-key dired-mode-map (kbd "RET") #'my/dired-find-file-routing)
@@ -171,16 +158,16 @@ Each is a list of (ORIGINAL . HELD) file-name pairs.")
       (kbd "D")   #'dired-do-delete
       (kbd "c")   #'dired-do-copy
       (kbd "+")   #'dired-create-directory
-      (kbd "d")   #'dired-create-directory     ; netrw mkdir
-      (kbd "%")   #'my/dired-create-file       ; netrw new file
+      (kbd "d")   #'dired-create-directory
+      (kbd "%")   #'my/dired-create-file
       (kbd "gh")  #'dired-hide-dotfiles
       (kbd "gr")  #'revert-buffer
-      (kbd "u")   #'my/dired-undo-delete      ; undo the last delete (shadows unmark; `U' unmarks all)
+      (kbd "u")   #'my/dired-undo-delete      ; shadows unmark; `U' unmarks all
       (kbd "gs")  #'dired-sort-toggle-or-edit
-      (kbd "t")   #'my/ghostel-cd-here        ; terminal in THIS dir (shadows toggle-marks)
+      (kbd "t")   #'my/ghostel-cd-here        ; shadows toggle-marks
       (kbd "q")   #'my/dired-close-popup
       (kbd "?")   #'describe-mode)
-    ;; V + j/k to select entries, then d: delete them all
+    ;; V + j/k, then d: delete the selection
     (evil-define-key 'visual dired-mode-map
       (kbd "d")   #'my/dired-delete-selection
       (kbd "D")   #'my/dired-delete-selection)))
@@ -188,23 +175,16 @@ Each is a list of (ORIGINAL . HELD) file-name pairs.")
 (with-eval-after-load 'dired
   (my/dired-evil-keys))
 
-;; Re-assert after evil-collection's dired setup (it runs later and
-;; would otherwise win the last-write race).
 (with-eval-after-load 'evil-collection
   (add-hook 'evil-collection-setup-hook
             (lambda (mode &rest _)
               (when (eq mode 'dired)
                 (my/dired-evil-keys)))))
 
-;; Keep listings current.  A dired buffer is reused, not re-read, so a
-;; file created elsewhere (the terminal) did not show up.  Re-read when
-;; a directory is visited again, and watch it while it is open (file
-;; notifications, no polling); quiet, so no "Reverting buffer" chatter.
 (setq dired-auto-revert-buffer t
       auto-revert-verbose nil)
 (add-hook 'dired-mode-hook #'auto-revert-mode)
 
-;; `dired-hide-dotfiles' = alias for dired-x's `dired-omit-mode'.
 (with-eval-after-load 'dired
   (require 'dired-x)
   (setq dired-omit-files "\\`[.][^.]")

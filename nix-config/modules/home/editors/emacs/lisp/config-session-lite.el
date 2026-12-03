@@ -1,19 +1,8 @@
 ;;; config-session-lite.el --- Fast file + layout session snapshots -*- lexical-binding: t; -*-
 ;;; Commentary:
-;; This is intentionally narrower than `desktop-save-mode'.  It persists
-;; ONE list of file-backed buffers (most recently used first), the
-;; selected file, and the file-backed split layout of the GUI frame.
-;; It avoids restoring processes, special buffers, TRAMP, and other
-;; slow/brittle state.
-;;
-;; Restore rule: what you can SEE is opened for real, immediately;
-;; everything else comes back as a lazy placeholder that turns into the
-;; real buffer the first time it is displayed.  Background restore
-;; never does file I/O or major-mode init.
-;;
-;; Snapshots written by the older workspace-aware version (extra
-;; `:workspaces' / `:current-workspace' keys) still restore: they carry
-;; the same `:global-files', `:selected-file' and `:window-layout'.
+;; Persists an MRU list of file buffers, the selected file and the GUI
+;; frame's split layout.  Visible buffers restore for real; the rest
+;; are lazy placeholders.  Old `:workspaces' keys are ignored.
 ;;; Code:
 
 (require 'cl-lib)
@@ -95,8 +84,7 @@ stay in every future snapshot."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (let ((file (or buffer-file-name my/session-lite--lazy-file)))
-        ;; a file a terminal command asked emacs to edit (commit
-        ;; message, decrypted vault) is a temp file, never restored
+        ;; not files a terminal command asked emacs to edit
         (when (and (my/session-lite--file-eligible-p file)
                    (not (bound-and-true-p server-buffer-clients)))
           file)))))
@@ -169,8 +157,7 @@ selected file."
                (= (length names) (length buffers)))
       (list :buffers buffers
             :state state
-            ;; `window-state-put' does NOT restore window selection —
-            ;; record which leaf was selected so restore can reselect it.
+            ;; `window-state-put' does not restore selection; record it.
             :selected (buffer-name
                        (window-buffer (frame-selected-window target)))))))
 
@@ -202,12 +189,8 @@ the last useful session with only `*scratch*'), and unchanged
 snapshots (so the repeating idle timer doesn't rewrite an identical
 file after every editing pause).  FORCE writes regardless."
   (interactive "P")
-  ;; Idle-timer saves run with whatever frame is selected — often the
-  ;; daemon's invisible TTY frame, whose "layout" is a single window.
-  ;; Default to a live GUI frame so periodic snapshots capture what the
-  ;; user actually sees.  With NO GUI frame left (window closed; daemon
-  ;; lingers) there is nothing trustworthy to snapshot: skip, unless
-  ;; forced.
+  ;; Snapshot a live GUI frame, not the selected one: idle saves may
+  ;; run with the daemon's invisible TTY frame selected.
   (let ((frame (or (and (frame-live-p frame) frame)
                    (seq-find (lambda (f)
                                (and (frame-live-p f) (display-graphic-p f)))
@@ -231,7 +214,6 @@ file after every editing pause).  FORCE writes regardless."
                 (my/session-lite--comparable snapshot))
           (my/session-lite--checkpoint snapshot))))))
 
-;; --- Known-good checkpoints (recover from silent degradation) --------
 (defvar my/session-lite-checkpoint-dir
   (expand-file-name "session-lite.d/" user-emacs-directory)
   "Directory holding timestamped known-good session checkpoints.")
@@ -257,7 +239,7 @@ file after every editing pause).  FORCE writes regardless."
                      my/session-lite-checkpoint-dir)
       (let ((print-length nil) (print-level nil))
         (prin1 snapshot (current-buffer))))
-    ;; prune to the newest N (filenames sort chronologically)
+    ;; filenames sort chronologically
     (let ((files (sort (directory-files my/session-lite-checkpoint-dir t
                                         "\\`session-.*\\.el\\'")
                        #'string<)))
@@ -293,8 +275,8 @@ has already overwritten the good state."
            (file (cdr (assoc pick alist))))
       (when file
         (copy-file file my/session-lite-file t)
-        (setq my/session-lite--last-written nil)   ; force next save
-        (setq my/session-lite--restored nil)       ; allow re-restore
+        (setq my/session-lite--last-written nil)
+        (setq my/session-lite--restored nil)
         (my/session-lite-restore)
         (message "session-lite: rolled back to %s" (file-name-nondirectory file))))))
 
@@ -344,17 +326,15 @@ twin in the buffer list."
                     #'my/session-lite--lazy-materialize nil t))
         buf)))
 
-;; A placeholder becomes the real buffer IN PLACE — same buffer object.
-;; It used to be killed and replaced, which left anything still holding
-;; it (a buffer picker's candidate list, previewing as you move) with a
-;; dead buffer: "Selecting deleted buffer".
+;; Fill the placeholder in place, never kill and replace it: buffer
+;; pickers would hold a dead buffer.
 (defun my/session-lite--lazy-fill (placeholder)
   "Turn PLACEHOLDER into a normal buffer visiting its file."
   (with-current-buffer placeholder
     (when-let* ((file my/session-lite--lazy-file))
       (remove-hook 'window-configuration-change-hook
                    #'my/session-lite--lazy-materialize t)
-      (setq my/session-lite--lazy-file nil   ; block re-entry
+      (setq my/session-lite--lazy-file nil
             buffer-read-only nil)
       (set-visited-file-name file t)
       (let ((missing (not (file-exists-p file)))
@@ -433,7 +413,6 @@ back to simple selected-file restore."
   (let ((target (or frame (selected-frame)))
         (state (plist-get layout :state))
         (buffers (plist-get layout :buffers))
-        ;; layout buffers become visible NOW — open them real, not lazy
         (my/session-lite--open-real t))
     (when (and state buffers)
       (condition-case err
@@ -444,7 +423,6 @@ back to simple selected-file restore."
                (my/session-lite--rewrite-window-layout-buffer-names state buffers)
                (frame-root-window target)
                'safe)
-              ;; reselect the window the user actually quit from
               (when-let* ((sel (plist-get layout :selected))
                           (buf (my/session-lite--window-layout-buffer sel buffers))
                           (win (get-buffer-window buf target)))
@@ -463,7 +441,6 @@ back to simple selected-file restore."
        (lambda (target) (my/session-lite--find-file target nil))
        file)
       (setq delay (+ delay my/session-lite-restore-idle-delay)))
-    ;; after the last file: restore is complete, saves may resume
     (run-with-idle-timer delay nil #'my/session-lite--restore-done)))
 
 (defun my/session-lite-restore (&optional frame)
@@ -477,15 +454,11 @@ back to simple selected-file restore."
              (selected-file (plist-get snapshot :selected-file))
              (global-files (plist-get snapshot :global-files))
              (window-layout (plist-get snapshot :window-layout)))
-        ;; Nothing restorable = nothing pending; otherwise the lazy
-        ;; restore below clears the flag after its last file.
+        ;; The lazy restore below clears this after its last file.
         (setq my/session-lite--restore-pending valid)
         (when valid
-          ;; Visible state first, for real: the split layout, or just
-          ;; the selected file when no layout was saved / it fails.
           (unless (my/session-lite--restore-window-layout window-layout target)
             (my/session-lite--find-file selected-file t))
-          ;; Everything else trickles in as placeholders, MRU order.
           (my/session-lite--restore-files-lazily
            (seq-remove (lambda (file) (equal file selected-file))
                        global-files)))))))
@@ -547,8 +520,6 @@ Save triggers (in order of importance):
   (add-hook 'kill-emacs-query-functions #'my/session-lite-save-before-kill -90)
   ;; Run before `server-handle-delete-frame' tears down emacsclient frames.
   (add-hook 'delete-frame-functions #'my/session-lite-save-on-frame-close -90)
-  ;; `after-make-frame-functions' fires for every frame, including the
-  ;; first GUI frame an emacsclient creates.
   (add-hook 'after-make-frame-functions #'my/session-lite-restore-on-gui-frame)
   (run-with-idle-timer my/session-lite-save-idle-delay t #'my/session-lite-save))
 

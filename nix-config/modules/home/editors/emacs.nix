@@ -424,6 +424,7 @@ in lib.mkMerge [
 
         # ---- one-stop-shop additions ----
         magit notdeft
+        diff-hl          # marks changed lines in the fringe (]c / [c)
 
         # ---- scratch ----
         persistent-scratch
@@ -436,7 +437,6 @@ in lib.mkMerge [
         helpful          # richer describe-* buffers (callers, refs, source)
         apheleia         # format-on-save via subprocess (ruff/prettier/shfmt/...)
         pulsar           # pulse the line on jumps (avy, M-., consult, recenter)
-        jinx             # fast spell-check via libenchant (Apple Spell on macOS)
         agent-shell      # native emacs shell for ACP-protocol LLM agents
 
       ]) ++ lib.optional ghostelSupported epkgs.ghostel
@@ -486,8 +486,8 @@ in lib.mkMerge [
       defaultEditor = false;
     };
 
-    # Portable LSP servers + tools.  Apheleia formatters, eglot servers,
-    # jinx spell backend.  All cross-platform.  EmacsClient.app (darwin
+    # Portable LSP servers + tools.  Apheleia formatters, eglot servers.
+    # All cross-platform.  EmacsClient.app (darwin
     # only) is added in the darwin block below.
     home.packages = [
       pkgs.pyright
@@ -499,7 +499,6 @@ in lib.mkMerge [
       pkgs.nixfmt-rfc-style
       pkgs.xapian
       pkgs.emacs-lsp-booster   # rust JSON bridge for lsp-mode (advice in config-ide.el)
-      pkgs.enchant             # jinx spell-check backend (Apple Spell on macOS / hunspell on linux)
     ]
     # ACP bridge for agent-shell -> Claude Code.  npm-fetched — work's
     # Zscaler blocks registry.npmjs.org (403, "supply chain pkg block"),

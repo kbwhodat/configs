@@ -1,180 +1,100 @@
 ;;; config-perf.el --- Persistence + cheap built-ins + idle preload -*- lexical-binding: t; -*-
 ;;; Commentary:
-;; This file enables built-in modes that are cheap, and pre-loads heavy
-;; packages on idle so first-use lag (SPC g s, SPC o t, SPC s g, ...)
-;; is paid in the background instead of in front of the user.
+;; Cheap built-in modes, plus idle preload of heavy packages.
 ;;; Code:
 
-;; Remember cursor position per file
 (save-place-mode 1)
 
-;; Recent files — needed for SPC f r binding.
-;; 200 is plenty for SPC f r vertico filtering; serialized on every
-;; save, so smaller = faster shutdown / less write churn.
-(setq recentf-max-saved-items 200)
+;; Serialized on every save, so keep it small.
+(setq recentf-max-saved-items 200
+      ;; before the mode: enabling it is what runs the cleanup
+      recentf-auto-cleanup 'never)
 (recentf-mode 1)
 
-;; --- Underrated redisplay / scroll / completion perf ----------------
-;; Sources: jamescherti/minimal-emacs.d, port19.xyz, emacsredux.
+;; --- redisplay / scroll ---
 
-;; Skip syntax fontification while the user is typing. Reduces lag in
-;; large buffers. Brief inaccuracy self-corrects on idle.
 (setq redisplay-skip-fontification-on-input t)
 
-;; Defer fontification 50 ms after every edit.  Complements the above:
-;; that one skips during redisplay-vs-input races, this one batches the
-;; post-edit refontify so fast typing doesn't refontify on every key.
-;; Free win on big buffers; tiny lag in font-lock catching up.
 (setq jit-lock-defer-time nil)
 
-;; Faster scrolling at the cost of brief font-lock inaccuracy. Same idea.
 (setq fast-but-imprecise-scrolling t)
 
-;; Don't recenter when cursor moves past viewport edge. Default 0 is
-;; aggressive (always recenter); 20 is balanced; >100 disables.
 (setq scroll-conservatively 20)
 
-;; Keep the cursor 8 lines away from the viewport edges.  Pairs with
-;; `scroll-conservatively' to eliminate the small "recenter pull" you
-;; otherwise feel when typing at the bottom of a buffer — cursor never
-;; reaches the very last visible line, so emacs scrolls smoothly
-;; instead of jerking to recenter.
 (setq scroll-margin 8)
 
-;; M-x: skip commands not applicable to current mode. Big win for
-;; M-x completion responsiveness as your package count grows.
 (setq read-extended-command-predicate #'command-completion-default-include-p)
 
-;; Instant search-match highlighting (default delay was 0.25s).
 (setq lazy-highlight-initial-delay 0)
 
-;; --- MUST-HAVES: so-long, gcmh, vc trim ------------------------------
+;; --- so-long, gcmh, vc ---
 
-;; so-long: built-in to emacs 27+. Protects against minified JSON,
-;; generated code, grep buffers with huge lines. Without this, opening
-;; one bad file can freeze emacs for minutes.
 (global-so-long-mode 1)
 
-;; gcmh: high GC threshold during foreground work, GC fires on idle.
-;; 64 MiB foreground threshold — was 1 GiB but that hoarded too much
-;; RAM on weaker hardware (OS-level swap pressure outweighed the
-;; saved GC pauses).  At 64 MiB you'll see a few more GC pauses on
-;; very large buffers (minified JSON, big magit-log) but the typing
-;; experience is unchanged and the OS keeps its file cache warm.
+;; 64 MiB, not 1 GiB: the larger threshold caused swap pressure.
 (use-package gcmh
   :hook (after-init . gcmh-mode)
   :init
   (setq gcmh-idle-delay 'auto
         gcmh-auto-idle-delay-factor 10
-        gcmh-high-cons-threshold (* 64 1024 1024)))   ; 64 MiB
+        gcmh-high-cons-threshold (* 64 1024 1024)))
 
-;; Restrict VC backends to ones we actually use. Default has 8 entries
-;; (RCS CVS SVN SCCS SRC Bzr Git Hg); each costs a stat() per file
-;; open as VC sniffs for the backend.  Trim to Git only — jj support
-;; (vc-jj package) was dropped; we use majutsu/jj-CLI for jj repos.
-(setq vc-handled-backends '(Git))
+;; Git only: each backend is a stat() per open.  jj goes via majutsu.
+(setq vc-handled-backends '(Git)
+      ;; the modeline reads .git/HEAD itself; skip vc's two git calls
+      vc-display-status nil)
 
-;; --- Subprocess + LSP/eldoc/flymake latency knobs --------------------
-;; These four are the highest-impact remaining input-feel tweaks for an
-;; LSP/daemon workflow.  Defaults bias for correctness over latency.
+;; --- subprocess / flymake ---
 
-;; Default `t' uses adaptive read buffering on subprocess pipes — adds
-;; up to ~2 s of latency on LSP / vterm / magit / ripgrep output before
-;; emacs sees it.  Doom flips this off by default.
 (setq process-adaptive-read-buffering nil)
 
-;; flymake reruns diagnostics 0.5 s after every change — that triggers
-;; an LSP didChange + republish cycle on every keystroke pause.  1 s
-;; throttles it to the speed of human typing.
+;; 1 s, not 0.5: a short pause should not start LSP diagnostics.
 (with-eval-after-load 'flymake
   (setq flymake-no-changes-timeout 1.0))
 
-;; --- TIER 2: smaller quality-of-life wins ---------------------------
+;; --- misc ---
 
-;; recentf default polls every 10s to clean dead entries — disable.
-(setq recentf-auto-cleanup 'never)
-
-;; auto-revert via filesystem notifications, not polling.
 (setq auto-revert-avoid-polling t)
 
-;; Follow symlinks into VC repos without prompting every time.
 (setq vc-follow-symlinks t)
 
-;; Default 10 MB threshold for "large file" warning is too low for
-;; modern data. 100 MB avoids prompts on logs / json / csv.
 (setq large-file-warning-threshold (* 100 1024 1024))
 
-;; --- Crash safety: auto-save only (no per-save backup copies) -------
-;; By default emacs writes a `file~' (and optionally numbered
-;; `file.~N~') copy on EVERY save — multiply that by buffer-count and
-;; you get noticeable disk churn during heavy editing.  We have:
-;;   - git for real version control
-;;   - undo-fu-session for cross-session undo history
-;;   - auto-save-visited-mode (below) for crash safety
-;; So per-save backup copies are dead weight.  Disable entirely.
-;;
-;; auto-save (`.#file' lockfiles + `#file#' progress files) still goes
-;; through `auto-save-file-name-transforms' into a dedicated dir so
-;; they don't pollute git status / dired listings.
+;; --- auto-save ---
+;; No `file~' backups; `#file#' auto-saves go to backups/.
 (let ((backup-dir (expand-file-name "backups/" user-emacs-directory)))
   (unless (file-directory-p backup-dir) (make-directory backup-dir t))
-  (setq make-backup-files              nil    ; no `file~' copies per save
+  (setq make-backup-files              nil
         backup-directory-alist         `(("." . ,backup-dir))
         auto-save-file-name-transforms `((".*" ,backup-dir t))))
 
-;; auto-save-visited-mode: save the file you're editing every 60s.
-;; Pairs with undo-fu-session — worst-case data loss is ~60s.
-;; (Was 30 s; bumped because we save every visited modified buffer
-;; on each tick — 80 open buffers × every-30-s = a lot of writes.)
+;; 60 s, not 30: every modified buffer is written on each tick.
 (setq auto-save-visited-interval 60)
 (auto-save-visited-mode 1)
 
-;; --- winner-mode: undo/redo window layout changes -------------------
-;; Bound to `SPC w u' / `SPC w r' in config-evil.el.
+;; SPC w u / SPC w r, bound in config-evil.el.
 (winner-mode 1)
 
-;; --- Tramp tuning for remote editing -------------------------------
-;; Open remote files via:  C-x C-f /ssh:HOST:/path
-;; Works with magit, dired, vterm, eshell.  Combine with ~/.ssh/config
-;; ControlMaster for instant repeat connections.
+;; --- tramp ---
 (with-eval-after-load 'tramp
-  (setq tramp-default-method "ssh"               ; faster than scp default
-        tramp-verbose 1                          ; less log spam
+  (setq tramp-default-method "ssh"
+        tramp-verbose 1
         tramp-use-ssh-controlmaster-options nil  ; honor ~/.ssh/config
         tramp-completion-reread-directory-timeout nil
-        remote-file-name-inhibit-cache nil)      ; aggressive cache
-  ;; Don't probe VC backends on remote paths — huge speedup over SSH.
+        remote-file-name-inhibit-cache nil)
   (setq vc-ignore-dir-regexp
         (format "%s\\|%s" vc-ignore-dir-regexp tramp-file-name-regexp)))
 
-;; --- Idle preload (Doom-style incremental loading) -------------------
-;;
-;; First time you press SPC g s, emacs has to load magit + transient +
-;; magit-section + ~30 sub-files: that's the 5+ s lag.  Same for vterm
-;; (libvterm dynamic module) and consult (orderless tree).  Loading
-;; them in the background ~2 s after daemon startup, one package every
-;; 0.5 s of idle, makes the first interactive press feel instant.
-
-;; NOTE: lsp-mode/lsp-ui are loaded EAGERLY at daemon startup via
-;; `:demand t' in config-ide.el (not here — their :init vars must be
-;; set before the load).  On the idle preloader they raced the user:
-;; "start daemon, open a nix file right away" lost the race and paid
-;; the ~0.7s load synchronously at file-open.
+;; --- idle preload ---
+;; lsp-mode/lsp-ui are absent on purpose: config-ide.el loads them
+;; with `:demand t' (on idle they lost the race with an early open).
 
 (defvar my/idle-preload-packages
-  '(consult       ; SPC s g/s/b — usually first thing hit
-    ghostel       ; SPC o t     — loads ghostel native module
-    ;; LSP clients (trimmed `lsp-client-packages' set in config-ide.el).
-    ;; First `(lsp)' per session requires these synchronously inside the
-    ;; attach timer; preloading makes even a restored-session's first
-    ;; attach pay ~nothing.
+  '(consult
+    ghostel
+    ;; Keep in sync with `lsp-client-packages' in config-ide.el.
     lsp-go lsp-nix lsp-clangd lsp-pyright lsp-ruff
-    ;; org: heavy cold require (~0.5-1 s).  Restored org files are lazy
-    ;; placeholders now, so org loads on first DISPLAY of one — preload
-    ;; moves that one-time cost into true idle instead of first click.
     org
-    ;; magit + majutsu: SPC g s is a daily key now (commit without
-    ;; leaving emacs), so the ~2 s cold load moves into idle time.
     magit majutsu)
   "Heavy packages to pre-load on idle so first-use is not laggy.
 Order matters — earliest entries get loaded soonest.
@@ -190,18 +110,13 @@ loads spread across idle slices instead of one freeze."
       (require pkg nil 'noerror)
       (run-with-idle-timer 0.5 nil #'my/idle-preload-next))))
 
-;; Kick off 2 s after frame paint.  In daemon mode that's roughly 2 s
-;; after the first emacsclient -c attaches.
+;; In daemon mode this fires when the first emacsclient frame attaches.
 (add-hook 'window-setup-hook
           (lambda ()
             (run-with-idle-timer 2 nil #'my/idle-preload-next)))
 
-;; --- Deferred-restart notice ----------------------------------------
-;; When `darwin-rebuild switch' runs from a shell INSIDE this daemon,
-;; the activation skips the daemon bounce (killing us would kill the
-;; rebuild's own shell) and drops this flag instead.  Surface it so
-;; "did I restart into the new config yet?" never lingers: SPC q
-;; applies it (KeepAlive respawns the daemon on the new generation).
+;; --- deferred restart ---
+;; The flag is dropped by a rebuild run from a shell inside this daemon.
 (defun my/check-restart-pending ()
   "Notify once if a nix rebuild deferred the daemon restart."
   (let ((flag (expand-file-name ".restart-pending" user-emacs-directory)))

@@ -1,18 +1,16 @@
 ;;; config-notes.el --- Markdown + notdeft + persistent-scratch -*- lexical-binding: t; -*-
 ;;; Commentary:
-;; Markdown face tweaks copied verbatim from prior init.el:196-226.
+;; Markdown, notdeft note search, persistent scratch.
 ;;; Code:
 
 (use-package markdown-mode
   :mode "\\.md\\'"
   :config
-  ;; --- behavior / tweaks ---
   (setq markdown-fontify-code-blocks-natively nil
         markdown-hide-markup nil
         markdown-list-item-bullets (make-list 6 "-")
         markdown-header-scaling nil)
 
-  ;; --- faces (vanilla replacement for Doom's custom-set-faces!) ---
   (custom-theme-set-faces
    'user
    '(markdown-bold-face             ((t (:inherit default :weight bold :foreground unspecified))))
@@ -31,22 +29,19 @@
    '(markdown-header-delimiter-face ((t (:inherit default :weight bold :foreground unspecified :background unspecified))))
    '(markdown-markup-face           ((t (:inherit default))))))
 
-;; --- Markdown buffer cleanup ---
 (add-hook 'markdown-mode-hook (lambda () (flyspell-mode -1)))
 (with-eval-after-load 'eldoc
   (add-hook 'markdown-mode-hook (lambda () (eldoc-mode -1))))
 
-;; --- gx / gX follow markdown link under cursor (evil normal) ---
+;; gx / gX follow the markdown link under the cursor.
 (with-eval-after-load 'evil
   (evil-define-key 'normal 'global (kbd "g x") #'markdown-follow-link-at-point)
   (evil-define-key 'normal 'global (kbd "g X") #'markdown-follow-link-at-point))
 
-;; --- SPC m toggles markdown markup ---
 (with-eval-after-load 'general
   (when (fboundp 'my/leader)
     (my/leader "m" '(markdown-toggle-markup-hiding :which-key "toggle markup"))))
 
-;; --- Custom markdown note functions (preserved from prior init.el) ---
 (defun my/markdown-template (title slug)
   "Return default Markdown template using TITLE and SLUG."
   (let ((uid (format "%d-%s"
@@ -70,7 +65,7 @@
       (insert (my/markdown-template title slug))
       (save-buffer))))
 
-;; --- Notdeft (Xapian-backed note search; replaces deft) ---
+;; --- Notdeft ---
 (use-package notdeft
   :defer t
   :commands (notdeft notdeft-filter notdeft-delete-file notdeft-refresh)
@@ -78,9 +73,7 @@
   (setq notdeft-directories '("~/vault")
         notdeft-extension "md"
         notdeft-secondary-extensions '("md")
-        ;; Default cap is 100 — vault now has 370+ notes, so anything
-        ;; past row 100 was being silently hidden.  10000 is fine for
-        ;; any realistic note collection.
+        ;; The default cap of 100 silently hides the notes past it.
         notdeft-xapian-max-results 10000)
   (with-eval-after-load 'general
     (when (fboundp 'my/leader)
@@ -92,19 +85,8 @@
         "nd" '(notdeft-delete-file :which-key "delete")
         "nr" '(notdeft-refresh     :which-key "refresh"))))
   :config
-  ;; --- Title resolution from YAML frontmatter ------------------------
-  ;; `my/markdown-template' generates notes with frontmatter containing
-  ;; the canonical name (in `id:' as a slug, optionally `aliases:' as
-  ;; the human title).  notdeft's default parser takes the first
-  ;; non-empty body line as the title — which for stub notes like
-  ;; `kenya.md' (body: "niceplace") is wrong.
-  ;;
-  ;; This pair of advices pulls a title from the frontmatter in
-  ;; priority order:  aliases:[0]  >  title:  >  id:.  If none of
-  ;; those exist, falls back to first body line (original behavior).
-  ;; The advices then make notdeft see  "<title>\n\n<body>"  so its
-  ;; built-in extraction picks the right title AND the body becomes
-  ;; the summary.
+  ;; notdeft titles a note by its first body line; these advices feed
+  ;; it the frontmatter title instead (aliases[0] > title > id).
 
   (defun my/notdeft--frontmatter-title (text)
     "Pull a display title from TEXT's YAML frontmatter.
@@ -114,15 +96,12 @@ Returns nil if no frontmatter or no usable field.  Handles bare
            "\\`---[[:space:]]*\n\\(\\(?:.*\n\\)*?\\)---[[:space:]]*\n" text)
       (let ((fm (match-string 1 text)))
         (cond
-         ;; aliases:\n  - VALUE
          ((string-match
            "^aliases:[[:space:]]*\n[[:space:]]*-[[:space:]]+\"?\\([^\"\n]+?\\)\"?[[:space:]]*$"
            fm)
           (string-trim (match-string 1 fm)))
-         ;; title: VALUE  (or "VALUE")
          ((string-match "^title:[[:space:]]*\"?\\([^\"\n]+?\\)\"?[[:space:]]*$" fm)
           (string-trim (match-string 1 fm)))
-         ;; id: VALUE  (or "VALUE")
          ((string-match "^id:[[:space:]]*\"?\\([^\"\n]+?\\)\"?[[:space:]]*$" fm)
           (string-trim (match-string 1 fm)))))))
 
@@ -169,8 +148,6 @@ still shows up as `my-random-thoughts' in the listing rather than blank."
                 (goto-char (match-end 0)))
               (point)))
            (body (buffer-substring-no-properties body-start (point-max))))
-      ;; Layer-3 fallback: empty/whitespace body AND no frontmatter title
-      ;; → use the file basename so the listing isn't blank.
       (when (and (or (null title) (string-empty-p title))
                  (string-empty-p (string-trim body))
                  buffer-file-name)
@@ -183,9 +160,6 @@ still shows up as `my-random-thoughts' in the listing rather than blank."
         (apply orig-fn args))))
   (advice-add 'notdeft-parse-buffer :around #'my/notdeft--skip-frontmatter)
 
-  ;; --- Faces: match the minimal markdown aesthetic ------------------
-  ;; Default notdeft inherits font-lock-* which colours everything in
-  ;; the doom-alabaster theme; clashes with the rest of the buffer.
   (custom-theme-set-faces
    'user
    '(notdeft-header-face        ((t (:inherit default :weight bold))))
@@ -195,13 +169,9 @@ still shows up as `my-random-thoughts' in the listing rather than blank."
    '(notdeft-summary-face       ((t (:inherit default :foreground "#888888"))))
    '(notdeft-time-face          ((t (:inherit default :foreground "#666666")))))
 
-  ;; Shorter timestamp — full datetime was line-noise.
   (setq notdeft-time-format " %Y-%m-%d")
 
-  ;; --- Remove the *NotDeft* buffer/window after picking a file ------
-  ;; Notdeft leaves its search buffer behind after RET on a result.
-  ;; Kill it so normal buffer cycling does not keep returning to the
-  ;; search buffer after a note has been selected.
+  ;; Kill *NotDeft* after a pick, or buffer cycling returns to it.
   (defun my/notdeft--dismiss (&rest _)
     (let ((buf (get-buffer notdeft-buffer)))
       (when buf
@@ -211,22 +181,8 @@ still shows up as `my-random-thoughts' in the listing rather than blank."
         (kill-buffer buf))))
   (advice-add 'notdeft-find-file :after #'my/notdeft--dismiss))
 
-;; --- notdeft warmth: first open is never the thing that pays --------
-;; `SPC n s' was measured at ~4 s on a cold first-open, then ~0.2 s
-;; forever after.  The cold cost is (a) macOS validating + paging the
-;; ~200 MB `notdeft-xapian' binary on its genuine first exec, and (b)
-;; a CATCH-UP reindex: notdeft's change tracking is a buffer-local
-;; minor mode (`notdeft-note-mode') that is NOT enabled on vault files,
-;; so every note edited or synced while notdeft is dormant piles up as
-;; a pending reindex the next open must clear.  Two fixes:
-;;
-;;   1. Warm binary + index once, in idle, 8 s after startup — moves
-;;      the entire cold cost off the interactive path (reindex is
-;;      ~0.2 s on this vault, safely backgrounded).
-;;   2. Turn notdeft's own per-save index update ON for vault notes, so
-;;      the index stays fresh as you edit and no catch-up ever builds
-;;      up again.  (External syncthing/git edits are absorbed by the
-;;      boot warm on the next session.)
+;; Warm the binary and index on idle: a cold first search takes ~4 s.
+;; `notdeft-note-mode' is off by default; it reindexes on save.
 (defun my/notdeft-warm ()
   "Warm notdeft's binary + Xapian index in the background (no UI)."
   (when (require 'notdeft nil t)
@@ -240,24 +196,6 @@ still shows up as `my-random-thoughts' in the listing rather than blank."
                                         (expand-file-name buffer-file-name))
                        (fboundp 'notdeft-note-mode))
               (notdeft-note-mode 1))))
-
-;; --- Jinx: fast spell-check via libenchant -------------------------
-;; Replaces flyspell.  Uses libenchant (system Apple Spell on macOS,
-;; hunspell/aspell elsewhere — see `pkgs.enchant' in emacs.nix).
-;;
-;; ON-DEMAND ONLY — no auto-hooks.  Spell-check is per-buffer work that
-;; we don't want on every text/markdown/org buffer (felt slow on weaker
-;; hardware).  Enable manually with `M-x jinx-mode' in a specific buffer
-;; when you actually want spell-checking, or add a buffer-local hook in
-;; .dir-locals.el for a specific project.
-;;
-;; M-$    `jinx-correct'     — fix the misspelled word at/before point
-;; C-M-$  `jinx-languages'   — toggle active dictionary languages
-(use-package jinx
-  :defer t
-  :commands (jinx-mode jinx-correct jinx-languages)
-  :bind (("M-$" . jinx-correct)
-         ("C-M-$" . jinx-languages)))
 
 ;; --- Persistent scratch ---
 (use-package persistent-scratch

@@ -1,34 +1,9 @@
 ;;; config-llm.el --- LLM tooling (agent-shell + ACP) -*- lexical-binding: t; -*-
 ;;; Commentary:
-;; agent-shell over Agent Client Protocol (ACP) is the sole LLM
-;; interaction surface.  Previously this file also wired gptel +
-;; custom Kimi/Codex OAuth flows + a hand-rolled OpenAI Responses-API
-;; backend; all of that was dropped 2026-05-30 in favour of one
-;; agentic tool that covers chat AND tool-using workflows uniformly.
-;;
-;; ACP wire bridge is `claude-agent-acp', installed as a nix-managed
-;; binary via pkgs/by-name/claude-agent-acp/.  agent-shell itself
-;; ships per-backend entry-point names — not uniform — so :commands
-;; lists each one explicitly.
+;; ACP bridge `claude-agent-acp': pkgs/by-name/claude-agent-acp/.
 ;;; Code:
 
-;; --- Quick region rewrite via `claude' CLI -------------------------
-;; agent-shell is great for tasks but its permission-prompt + diff
-;; review flow adds 10-15 s of friction for trivial transforms
-;; ("convert to defun", "add nil-guard").  gptel-rewrite was the right
-;; tool for those — instant in-place replacement.  Since gptel is
-;; dropped, re-implement that one-feature against the `claude' CLI
-;; (`--print' mode = stdin → Claude → stdout, same auth, same model
-;;  as `claude-agent-acp', no new dependency).
-;;
-;; Flow:
-;;   1. Select region (any major mode)
-;;   2. SPC a r → minibuffer prompt "Rewrite:"
-;;   3. Type instruction, RET
-;;   4. Region replaced in place with claude's response
-;;
-;; Strips any ```language fences claude wraps around the response
-;; (LLMs do that even when told not to) so the buffer stays clean.
+;; --- region rewrite ---
 
 (defcustom my/claude-rewrite-system-prompt
   (concat
@@ -125,19 +100,14 @@ If claude errors or returns empty, the region is left untouched."
          (ctx (my/claude-rewrite--surrounding-context
                beg end my/claude-rewrite-context-lines))
          (input (concat
-                 ;; File metadata so claude can match conventions
                  (format "File: %s (line %d)\n" file line-start)
                  (format "Language: %s\n" lang)
                  (format "Indent style: %s\n\n" indent-style)
-                 ;; Instruction
                  "Instruction: " instruction "\n\n"
-                 ;; Surrounding context (claude can SEE indent level from
-                 ;; the lines on either side; do NOT modify those lines)
                  (when (> (length (car ctx)) 0)
                    (concat "Lines BEFORE the selection (for context only "
                            "— do not modify or output these):\n"
                            (car ctx) "\n"))
-                 ;; The actual snippet to rewrite
                  "Snippet to REPLACE (your output replaces exactly this, "
                  "preserving its leading indentation):\n"
                  (buffer-substring-no-properties beg end)
@@ -151,11 +121,8 @@ If claude errors or returns empty, the region is left untouched."
         (let ((exit-code
                (with-temp-buffer
                  (insert input)
-                 ;; (list BUF nil): stdout -> BUF, stderr -> DISCARDED.
-                 ;; Capturing stderr into the output buffer spliced CLI
-                 ;; warnings (e.g. permission-rule complaints) straight
-                 ;; into the replacement text (observed 2026-07-22:
-                 ;; "Permission deny rule ..." written into a note).
+                 ;; stderr discarded, not captured: CLI warnings ended up
+                 ;; in the replacement text.
                  (call-process-region
                   (point-min) (point-max) "claude" nil
                   (list output-buffer nil) nil
@@ -170,10 +137,6 @@ If claude errors or returns empty, the region is left untouched."
                    (reply (my/claude-rewrite--strip-fences
                            (with-current-buffer output-buffer
                              (buffer-string)))))
-              ;; Newline hygiene: make the reply's trailing-newline
-              ;; shape MATCH the original region exactly.  LLM output
-              ;; almost always ends in \n; if the selection didn't, a
-              ;; stray blank line appeared on every mid-line rewrite.
               (setq reply (string-trim-right reply "\n+"))
               (when (string-suffix-p "\n" orig)
                 (setq reply (concat reply "\n")))
@@ -185,9 +148,7 @@ If claude errors or returns empty, the region is left untouched."
                   (delete-region beg end)
                   (goto-char insert-beg)
                   (insert reply)
-                  ;; Re-indent only in code buffers.  In markdown/text,
-                  ;; `indent-region' has no syntax to work from and just
-                  ;; mangles whitespace.
+                  ;; Code only: `indent-region' mangles markdown/text.
                   (when (derived-mode-p 'prog-mode)
                     (indent-region insert-beg (point)))
                   (message "Rewrote %d → %d chars"
@@ -197,9 +158,6 @@ If claude errors or returns empty, the region is left untouched."
 
 (use-package agent-shell
   :defer t
-  ;; Per-backend start fns: claude-code (anthropic), opencode (default),
-  ;; gemini (google), codex (openai), goose.  Names verified against
-  ;; the installed `agent-shell-*.el' source files.
   :commands (agent-shell
              agent-shell-toggle
              agent-shell-prompt-compose
@@ -218,11 +176,7 @@ If claude errors or returns empty, the region is left untouched."
              agent-shell-goose-start-agent
              agent-shell-kimi-start-agent)
   :init
-  ;; `agent-shell-anthropic-start-claude-code' hard-codes `:new-shell t'
-  ;; — every invocation creates a fresh buffer, which looks like the
-  ;; previous conversation was wiped.  It wasn't: the old shell buffer
-  ;; is alive but buried.  Route the main entry point through the
-  ;; existing shell; `SPC a C' keeps the force-new behavior.
+  ;; The upstream start fn always opens a new buffer; this reuses one.
   (defun my/agent-shell-claude-dwim ()
     "Pop back to this project's live agent shell; start Claude if none."
     (interactive)
@@ -233,51 +187,27 @@ If claude errors or returns empty, the region is left untouched."
   (with-eval-after-load 'general
     (when (fboundp 'my/leader)
       (my/leader
-        ;; --- start (or return to) an agent buffer ---
-        "a c"   '(my/agent-shell-claude-dwim              :which-key "agent: Claude (reuse)")
+        "a c"  '(my/agent-shell-claude-dwim              :which-key "agent: Claude (reuse)")
         "a C"   '(agent-shell-anthropic-start-claude-code :which-key "agent: new Claude")
         "a A"   '(agent-shell-opencode-start-agent        :which-key "agent: new opencode")
-        ;; Kimi speaks ACP natively (`kimi acp') — no bridge binary, so
-        ;; this only needs pkgs.kimi-code on PATH.
+        ;; Kimi needs only pkgs.kimi-code on PATH (`kimi acp').
         "a k"   '(agent-shell-kimi-start-agent            :which-key "agent: new Kimi")
         "a M-A" '(agent-shell                             :which-key "agent: new (pick…)")
-        ;; --- buffer navigation ---
         "a t"   '(agent-shell-toggle                      :which-key "agent: toggle last")
-        ;; --- prompting ---
         "a p"   '(agent-shell-prompt-compose              :which-key "agent: compose prompt")
-        ;; --- region / selection commands ---
-        ;; Select text in any buffer, then:
-        ;;   SPC a s  send region (with file:line context) to last agent shell
-        ;;   SPC a S  same, but PROMPT which shell (multi-session)
-        ;;   SPC a d  DWIM: region | error-at-point | current line
-        "a s"   '(agent-shell-send-region                 :which-key "agent: send region")
+        "a s"  '(agent-shell-send-region                 :which-key "agent: send region")
         "a S"   '(agent-shell-send-region-to              :which-key "agent: send region to…")
         "a d"   '(agent-shell-send-dwim                   :which-key "agent: send dwim")
-        ;; --- current file as context ---
-        ;; From any file buffer: inserts @<file> into the agent prompt,
-        ;; then just type the instruction.  C-u prompts for a project
-        ;; file instead; from dired sends marked files.
+        ;; C-u picks a project file; from dired, sends the marked files.
         "a b"   '(agent-shell-send-file                   :which-key "agent: send buffer file")
         "a B"   '(agent-shell-send-file-to                :which-key "agent: send buffer file to…")
-        ;; --- quick rewrite (sidecar via `claude' CLI, no agent flow) ---
-        ;; Select region, SPC a r, type instruction, hit RET → in-place
-        ;; replacement.  See `my/claude-rewrite-region' for the impl.
         "a r"   '(my/claude-rewrite-region                :which-key "rewrite region (claude --print)")
-        ;; --- session lifecycle ---
         "a f"   '(agent-shell-fork                        :which-key "agent: fork from here")
         "a R"   '(agent-shell-resume-session              :which-key "agent: resume by id")
         "a i"   '(agent-shell-copy-session-id             :which-key "agent: copy session id"))))
   :config
-  ;; --- Trim trailing-newline overshoot from active region -----------
-  ;; Evil's `V' (visual-line) and Emacs's line-selecting commands place
-  ;; `region-end' at column 0 of the line AFTER the highlighted text.
-  ;; agent-shell takes that literally — `:line-end' becomes line+1, and
-  ;; the numbered preview's `(while (<= current end-line))' loop
-  ;; iterates inclusively and dumps the overshoot line's content into
-  ;; the prompt.  Net effect: a one-line selection gets sent as two
-  ;; lines.  Around-advice on the three user-facing send commands
-  ;; shrinks the region by one char when it ends at BOL before letting
-  ;; agent-shell extract.  Upstream bug — remove this once fixed.
+  ;; Evil `V' ends at BOL of the next line and agent-shell sends that
+  ;; line too.  Upstream bug; remove once fixed.
   (defun my/agent-shell--trim-region-overshoot (orig-fn &rest args)
     "Shrink trailing-newline overshoot before ORIG-FN reads the region."
     (if (and (region-active-p)
@@ -292,9 +222,6 @@ If claude errors or returns empty, the region is left untouched."
                   (set-mark (1- (mark))))
                 (activate-mark)
                 (apply orig-fn args))
-            ;; Restore the user's original selection so the visual
-            ;; highlight isn't subtly altered (most send fns deactivate
-            ;; mark via `:deactivate t', but be defensive).
             (set-mark orig-mark)
             (goto-char orig-point)))
       (apply orig-fn args)))
@@ -303,31 +230,16 @@ If claude errors or returns empty, the region is left untouched."
                 agent-shell-send-dwim))
     (advice-add fn :around #'my/agent-shell--trim-region-overshoot))
 
-  ;; --- Fall back to ANY live shell when the project has none --------
-  ;; send-file/send-region resolve their target via
-  ;; `agent-shell--shell-buffer', whose project filter
-  ;; (`agent-shell-project-buffers') compares the file's project root
-  ;; against each shell's cwd.  A shell started in a different
-  ;; directory makes SPC a b fail with "No agent shell buffers
-  ;; available for current project" even though a shell is running.
-  ;; When the project-scoped list is empty, fall back to the global
-  ;; list (same fallback `agent-shell-toggle' already does).  With
-  ;; multiple shells across projects the first one wins — use SPC a B
-  ;; to pick explicitly.
+  ;; Project lookup matches each shell's cwd, so SPC a b fails for a
+  ;; shell started elsewhere; fall back to all shells.
   (defun my/agent-shell--any-shell-fallback (buffers)
     "Return BUFFERS, or all agent shells when the project has none."
     (or buffers (agent-shell-buffers)))
   (advice-add 'agent-shell-project-buffers :filter-return
               #'my/agent-shell--any-shell-fallback)
 
-  ;; --- Shell-style line editing inside agent-shell buffers ----------
-  ;; agent-shell is a regular buffer (not a minibuffer), so the C-u/C-w
-  ;; rebinds in config-completion.el don't apply.  Bind the typical
-  ;; bash/readline keys here so typing/editing the prompt feels like
-  ;; any other terminal.  Bound in BOTH the mode map (covers emacs
-  ;; state / non-evil callers) AND evil insert state explicitly
-  ;; (because evil's insert state has its own bindings for C-u and
-  ;; C-w that would otherwise shadow ours).
+  ;; Readline keys.  Bound in evil insert state too, not just the mode
+  ;; map: evil's own C-u/C-w would shadow them.
   (defun my/agent-shell-kill-input-backward ()
     "Kill from point backward to the beginning of the current line.
 Bash-style C-u — wipes a half-typed prompt back to column 0."
@@ -352,20 +264,8 @@ Bash-style C-u — wipes a half-typed prompt back to column 0."
       (kbd "C-a") #'move-beginning-of-line
       (kbd "C-e") #'move-end-of-line))
 
-  ;; --- Route agent-shell completion through company popup -----------
-  ;; When you type `/' in agent-shell to get slash commands, agent-shell
-  ;; calls `completion-at-point' directly.  Without intervention, that
-  ;; falls through to emacs's vanilla `*Completions*' buffer ("Click or
-  ;; type M-RET on a completion..." ugliness) instead of company's
-  ;; nice in-buffer overlay popup.
-  ;;
-  ;; Two changes scoped to agent-shell buffers only (no impact on
-  ;; coding buffers' company config):
-  ;;   1. Lower `company-minimum-prefix-length' to 1 — single `/'
-  ;;      should trigger the popup.
-  ;;   2. Remap `completion-at-point' -> `company-complete' — so when
-  ;;      agent-shell explicitly invokes completion, it goes through
-  ;;      company's overlay renderer instead of vanilla *Completions*.
+  ;; agent-shell calls `completion-at-point' directly (on `/'); send
+  ;; it to company, not the *Completions* buffer.
   (defun my/agent-shell-prefer-company ()
     "Make completion in this agent-shell buffer use company's overlay.
 Specifically:
