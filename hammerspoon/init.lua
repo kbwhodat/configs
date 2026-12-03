@@ -194,6 +194,9 @@ local fnActions = {
   -- nix-config/modules/home/macos/annotate.nix).
   space = chord({ "ctrl", "alt", "cmd" }, "a"),   -- toggle the drawing overlay
   z     = chord({ "ctrl", "alt", "cmd" }, "z"),   -- Always-On Mode
+  -- Emacs leader from any state (insert, the terminal): presses
+  -- Option+Space, which emacs binds to the same map as Space.
+  f     = chord({ "alt" }, "space"),
 }
 local fnKeyCode = hs.keycodes.map.f18
 local fnHeld = false
