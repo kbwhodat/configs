@@ -71,6 +71,79 @@
     (revert-buffer)
     (dired-goto-file path)))
 
+(defun my/dired-delete-selection (beg end)
+  "Delete every file and directory on the selected lines (oil-style).
+Asks once, listing them, before anything is removed."
+  (interactive "r")
+  (evil-exit-visual-state)
+  (dired-unmark-all-marks)
+  (dired-mark-files-in-region beg end)
+  (unwind-protect (dired-do-delete)
+    (dired-unmark-all-marks)))
+
+;; --- Undo for dired deletes (oil-style `u') --------------------------
+;; A dired delete moves the files into a holding folder instead of
+;; removing them, so `u' can put them back.  The folder is emptied each
+;; time emacs starts: until then a delete frees no disk space, after
+;; that it is permanent.  Deletes made anywhere else are untouched.
+(defvar my/dired-undo-dir
+  (expand-file-name "emacs/dired-undo/"
+                    (or (getenv "XDG_CACHE_HOME") "~/.cache"))
+  "Holding folder for files deleted in dired during this session.")
+
+(defvar my/dired-undo-stack nil
+  "Deletes that can be undone, newest first.
+Each is a list of (ORIGINAL . HELD) file-name pairs.")
+
+(defvar my/dired-undo--batch nil
+  "Non-nil while a dired delete is running: (PAIRS...) collected so far.")
+
+(defun my/dired-undo--delete-file (orig file &rest args)
+  "Around `dired-delete-file': hold FILE for undo instead of removing it."
+  (if (not (and my/dired-undo--batch (not (file-remote-p file))))
+      (apply orig file args)
+    (let* ((slot (expand-file-name
+                  (format "%s-%d/" (format-time-string "%Y%m%dT%H%M%S")
+                          (length (car my/dired-undo--batch)))
+                  my/dired-undo-dir))
+           (held (expand-file-name (file-name-nondirectory
+                                    (directory-file-name file))
+                                   slot)))
+      (make-directory slot t)
+      (rename-file file held)
+      (push (cons (directory-file-name (expand-file-name file)) held)
+            (car my/dired-undo--batch)))))
+(advice-add 'dired-delete-file :around #'my/dired-undo--delete-file)
+
+(defun my/dired-undo--collect (orig &rest args)
+  "Around `dired-internal-do-deletions': record one undoable delete."
+  (let ((my/dired-undo--batch (list nil)))
+    (unwind-protect (apply orig args)
+      (when (car my/dired-undo--batch)
+        (push (car my/dired-undo--batch) my/dired-undo-stack)))))
+(advice-add 'dired-internal-do-deletions :around #'my/dired-undo--collect)
+
+(defun my/dired-undo-delete ()
+  "Put back the files removed by the most recent dired delete."
+  (interactive)
+  (let ((batch (pop my/dired-undo-stack)) (n 0))
+    (unless batch (user-error "No dired delete to undo"))
+    (dolist (pair batch)
+      (if (file-exists-p (car pair))
+          (message "Not restored, something is there now: %s" (car pair))
+        (make-directory (file-name-directory (car pair)) t)
+        (rename-file (cdr pair) (car pair))
+        (ignore-errors (delete-directory (file-name-directory (cdr pair))))
+        (setq n (1+ n))))
+    (when (derived-mode-p 'dired-mode) (revert-buffer))
+    (message "Restored %d of %d" n (length batch))))
+
+;; empty the holding folder left by the previous session
+(run-with-idle-timer
+ 30 nil (lambda ()
+          (unless my/dired-undo-stack
+            (delete-directory my/dired-undo-dir t))))
+
 (defun my/dired-close-popup ()
   "Close the dired side window (or quit-window if not one)."
   (interactive)
@@ -102,10 +175,15 @@
       (kbd "%")   #'my/dired-create-file       ; netrw new file
       (kbd "gh")  #'dired-hide-dotfiles
       (kbd "gr")  #'revert-buffer
+      (kbd "u")   #'my/dired-undo-delete      ; undo the last delete (shadows unmark; `U' unmarks all)
       (kbd "gs")  #'dired-sort-toggle-or-edit
       (kbd "t")   #'my/ghostel-cd-here        ; terminal in THIS dir (shadows toggle-marks)
       (kbd "q")   #'my/dired-close-popup
-      (kbd "?")   #'describe-mode)))
+      (kbd "?")   #'describe-mode)
+    ;; V + j/k to select entries, then d: delete them all
+    (evil-define-key 'visual dired-mode-map
+      (kbd "d")   #'my/dired-delete-selection
+      (kbd "D")   #'my/dired-delete-selection)))
 
 (with-eval-after-load 'dired
   (my/dired-evil-keys))
@@ -117,6 +195,14 @@
             (lambda (mode &rest _)
               (when (eq mode 'dired)
                 (my/dired-evil-keys)))))
+
+;; Keep listings current.  A dired buffer is reused, not re-read, so a
+;; file created elsewhere (the terminal) did not show up.  Re-read when
+;; a directory is visited again, and watch it while it is open (file
+;; notifications, no polling); quiet, so no "Reverting buffer" chatter.
+(setq dired-auto-revert-buffer t
+      auto-revert-verbose nil)
+(add-hook 'dired-mode-hook #'auto-revert-mode)
 
 ;; `dired-hide-dotfiles' = alias for dired-x's `dired-omit-mode'.
 (with-eval-after-load 'dired

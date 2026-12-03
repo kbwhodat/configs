@@ -58,6 +58,12 @@ in
 
 		initContent = ''
 
+		# In emacs's terminal, an editor request opens an emacs buffer instead
+		# of nvim nested in the terminal (see emacs/lisp/config-term.el).
+		if [[ $INSIDE_EMACS == ghostel* ]]; then
+			export EDITOR=emacsclient VISUAL=emacsclient
+		fi
+
 		export PATH=$PATH:"/run/current-system/sw/bin:/etc/profiles/per-user/katob/bin:${config.home.homeDirectory}/.emacs.d/bin:${config.home.homeDirectory}/.local/bin"
 
   
@@ -69,6 +75,11 @@ in
 		alias cat='bat --style plain'
 		alias vim="$(which nvim)"
 		alias vi="$(which vim)"
+		# In emacs's terminal, vim/vi open the file in emacs itself and give
+		# the prompt straight back.  The real one is still `nvim'.
+		if [[ $INSIDE_EMACS == ghostel* ]]; then
+			alias vim='emacsclient -n' vi='emacsclient -n'
+		fi
 		alias history="fc -l 1"
 
     task() {

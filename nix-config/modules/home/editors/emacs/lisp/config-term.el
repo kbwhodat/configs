@@ -257,5 +257,77 @@ the terminal foreground."
   (evil-define-key* 'insert evil-ghostel-mode-map
                     (kbd "C-c") #'ghostel-send-C-c))
 
+;; --- Editors requested from the terminal open in emacs ----------------
+;; A command in ghostel that asks for an editor (git commit, jj describe,
+;; ansible-vault edit, C-g in Claude Code) gets a normal emacs buffer in
+;; the main window instead of vim nested inside the terminal, where
+;; emacs keeps C-v, C-o, C-x ... for itself.  `:wq' hands the text back
+;; and returns to the terminal; `:q!' abandons it.  Only ghostel shells
+;; are affected — other terminals keep nvim.  The switch itself is in
+;; modules/home/shell/zsh.nix (EDITOR=emacsclient when INSIDE_EMACS is
+;; ghostel): zsh sets EDITOR=nvim at startup, which would override
+;; anything set from here.
+
+(defvar-local my/editor-request--terminal nil
+  "The terminal buffer this file was opened from, to return to.")
+
+(defun my/editor-request-window (buffer)
+  "Show BUFFER, a file some terminal command wants opened.
+Opened from the terminal popup, the popup is hidden so the file has the
+frame to itself; `my/editor-request--return' brings it back."
+  (let* ((win (selected-window))
+         (term (and (my/ghostel-buffer-p (window-buffer win))
+                    (window-buffer win))))
+    (when (window-parameter win 'window-side)
+      (select-window (my/ghostel--main-window))
+      (when (and term (window-deletable-p win))
+        (delete-window win)))
+    (switch-to-buffer buffer)
+    (when term
+      (setq my/editor-request--terminal term)
+      (add-hook 'kill-buffer-hook #'my/editor-request--return nil t))))
+(setq server-window #'my/editor-request-window)
+
+(defun my/editor-request--return ()
+  "Leaving a file opened from the terminal: show and focus the terminal.
+Runs when the file is finished (`:wq' on an editor request) or killed."
+  (when-let* ((term my/editor-request--terminal)
+              ((buffer-live-p term)))
+    (setq my/editor-request--terminal nil)
+    ;; after the kill has finished rearranging windows
+    (run-at-time 0 nil
+                 (lambda ()
+                   (when (buffer-live-p term)
+                     (select-window (or (get-buffer-window term)
+                                        (display-buffer term))))))))
+(add-hook 'server-done-hook #'my/editor-request--return)
+
+(defun my/editor-request-private ()
+  "Keep an editor-request buffer off disk and out of every history.
+It is often a secret (a decrypted vault) and always a temp file.
+Only when a command is WAITING for the file: `vim FILE' in the
+terminal (emacsclient -n) is an ordinary file and stays ordinary."
+  (when (and buffer-file-name server-buffer-clients)
+    (auto-save-mode -1)                      ; no #file# copy
+    (setq-local auto-save-visited-mode nil   ; no timed saves
+                make-backup-files nil)
+    (when (bound-and-true-p undo-fu-session-mode)
+      (undo-fu-session-mode -1))             ; no undo history on disk
+    (when (bound-and-true-p save-place-mode)
+      (setq-local save-place-mode nil))
+    (when (boundp 'recentf-list)
+      (setq recentf-list (delete buffer-file-name recentf-list)))))
+;; switch-hook, not visit-hook: only by now is the buffer marked as
+;; having a waiting client
+(add-hook 'server-switch-hook #'my/editor-request-private)
+
+(defun my/editor-request-file-p (file)
+  "Non-nil when FILE is open because a terminal command asked for it."
+  (when-let* ((buffer (get-file-buffer file)))
+    (buffer-local-value 'server-buffer-clients buffer)))
+;; saving re-adds a file to the recent list; keep these out
+(with-eval-after-load 'recentf
+  (add-to-list 'recentf-exclude #'my/editor-request-file-p))
+
 (provide 'config-term)
 ;;; config-term.el ends here

@@ -145,6 +145,17 @@ it in place.  Killing it left the picker holding a dead buffer:
      (should (eq (find-file-noselect b) ph))
      (should (= 1 (length (my/session-test-buffers-for b)))))))
 
+;;; --- files a terminal command asked emacs to edit -----------------------
+
+(ert-deftest my/session-editor-request-buffer-is-not-saved ()
+  "A buffer opened for emacsclient (commit message, decrypted vault) is
+a temp file: it must not enter the session."
+  (my/session-test
+   (find-file-noselect a)
+   (with-current-buffer (find-file-noselect b)
+     (setq-local server-buffer-clients '(fake-client)))
+   (should (equal (my/session-test-session-files) (list a)))))
+
 ;;; --- snapshots from the old workspace-aware version --------------------
 
 (ert-deftest my/session-restores-old-workspace-format-snapshot ()

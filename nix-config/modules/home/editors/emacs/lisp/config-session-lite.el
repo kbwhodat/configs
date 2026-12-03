@@ -95,7 +95,10 @@ stay in every future snapshot."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (let ((file (or buffer-file-name my/session-lite--lazy-file)))
-        (when (my/session-lite--file-eligible-p file)
+        ;; a file a terminal command asked emacs to edit (commit
+        ;; message, decrypted vault) is a temp file, never restored
+        (when (and (my/session-lite--file-eligible-p file)
+                   (not (bound-and-true-p server-buffer-clients)))
           file)))))
 
 (defun my/session-lite--buffers-to-files (buffers)
